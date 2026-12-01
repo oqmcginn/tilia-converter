@@ -5,7 +5,7 @@ import { readSpreadsheet, readPdf, readText, fileKind, download } from './io.js'
 import { buildTilia, validate, pubType } from './tilia.js';
 import {
   emptyState, addCandidate, setValue, addContact, addPublication, addDates, applyTypeDefaults,
-  toRecord, FIELD_DEFS, ROLES, pickDataset, applyAgeModel,
+  toRecord, FIELD_DEFS, ROLES, pickDataset, applyAgeModel, datesForCore,
 } from './record.js';
 import { DATASET_TYPES, COLLECTION_TYPES, DEPOSITIONAL_ENVIRONMENTS } from './lookups.js';
 import { MODELS, extractWithClaude } from './ai.js';
@@ -770,10 +770,13 @@ function renderDates(panel) {
     h('button', { class: 'small', onclick: () => { state.geochron.push({ labNumber: '', age: null, error: null, depth: null, thickness: null, material: '', method: 'Carbon-14', source: 'added by you' }); renderAll(); persist(); } }, '+ Add date')));
   if (!state.geochron.length) { panel.append(h('div', { class: 'empty-state' }, h('strong', {}, 'No dates found'), 'Lab numbers such as Beta-123456 followed by an age ± error are picked up automatically.')); return; }
   const upd = (g, k, num) => (e) => { const v = e.target.value; g[k] = num ? (v === '' ? null : Number(v)) : v; refreshExport(); persist(); };
+  // dates of other cores in a multi-core table stay listed but are left out of the export
+  const kept = new Set(datesForCore(state.geochron, state.values['collectionUnit.CollectionName']));
+  if (kept.size < state.geochron.length) panel.append(h('p', { class: 'muted' }, `The paper's date table covers several cores. Only the dates for core ${state.values['collectionUnit.CollectionName']} are exported; the greyed-out rows belong to other cores.`));
   const cols = [['labNumber', 'Lab number', 0, 120], ['depth', 'Depth (cm)', 1, 80], ['thickness', 'Thick.', 1, 60], ['age', 'Age', 1, 80], ['error', '±', 1, 60], ['material', 'Material', 0, 130], ['method', 'Method', 0, 100]];
   panel.append(h('div', { class: 'tbl-wrap' }, h('table', {},
     h('thead', {}, h('tr', {}, [...cols.map((c) => c[1]), 'Source', ''].map((t) => h('th', {}, t)))),
-    h('tbody', {}, state.geochron.map((g, i) => h('tr', { title: g.raw || '' },
+    h('tbody', {}, state.geochron.map((g, i) => h('tr', { title: kept.has(g) ? g.raw || '' : `Core ${g.core}: not exported`, style: kept.has(g) ? null : 'opacity:.45' },
       cols.map(([k, , num, w]) => h('td', {}, h('input', { value: g[k] ?? '', inputmode: num ? 'decimal' : null, oninput: upd(g, k, num), style: `width:${w}px` }))),
       h('td', { style: 'font-size:12px;color:var(--faint)' }, (g.source || '').replace(/^✦ /, '✦ ')),
       h('td', {}, h('button', { class: 'icon ghost danger', 'aria-label': 'Remove date', onclick: () => { state.geochron.splice(i, 1); renderAll(); persist(); } }, '×')),

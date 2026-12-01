@@ -312,12 +312,15 @@ export function findCollectionDate(text) {
   const seasons = { spring: 4, summer: 7, autumn: 10, fall: 10, winter: 1 };
   const body = text.split(/\n\s*(?:References|Bibliography|Literature cited)\s*\n/i)[0];
   const verbs = /\b(cored|coring|collected|retrieved|obtained|sampled|samples? were|recovered|extracted|taken|drilled|fieldwork|field work|field season)\b/i;
+  // best: the year right after the verb ("were taken in May 2007"); then sentences about cores
+  const verbYear = /\b(cored|collected|retrieved|obtained|sampled|recovered|extracted|taken|drilled)\s+(?:in|during|on)\s+(?:(?:early|mid|late)[- ])?(?:\d{1,2}\s+)?(?:[A-Z][a-z]+\s+)?(?:\d{1,2},?\s+)?(?:19[5-9]\d|20[0-4]\d)\b/;
+  const rank = (s) => (verbYear.test(s) ? 2 : 0) + (/\bcor(?:e|es|ed|ing)\b/i.test(s) ? 1 : 0);
   const sents = [...body.matchAll(/[^.]*\b(?:19[5-9]\d|20[0-4]\d)\b[^.]*(?:\.|$)/g)]
-    .sort((a, b) => Number(/\bcor(?:e|es|ed|ing)\b/i.test(b[0])) - Number(/\bcor(?:e|es|ed|ing)\b/i.test(a[0])) || a.index - b.index);
+    .sort((a, b) => rank(b[0]) - rank(a[0]) || a.index - b.index);
   for (const sm of sents) {
     const sent = sm[0].replace(/\b(19|20)\d\d\s*[–-]\s*(19|20)?\d\d\b/g, ' ');
     if (!verbs.test(sent) || !/\b(?:19[5-9]\d|20[0-4]\d)\b/.test(sent) || /\bet al\.|\(\d{4}\)|published/i.test(sent)) continue;
-    const m = sent.match(/(?:(\d{1,2})\s+)?\b(january|february|march|april|may|june|july|august|september|october|november|december|spring|summer|autumn|fall|winter)?\b(?:\s+of)?,?\s*(?:(\d{1,2}),?\s+)?\b((?:19[5-9]|20[0-4])\d)\b/i);
+    const m = (sent.match(verbYear)?.[0] || sent).match(/(?:(\d{1,2})\s+)?\b(january|february|march|april|may|june|july|august|september|october|november|december|spring|summer|autumn|fall|winter)?\b(?:\s+of)?,?\s*(?:(\d{1,2}),?\s+)?\b((?:19[5-9]|20[0-4])\d)\b/i);
     if (!m) continue;
     const word = (m[2] || '').toLowerCase();
     const month = months.indexOf(word) + 1 || seasons[word] || null;
@@ -410,7 +413,13 @@ export function findDates(text) {
   // directly preceded by an age ± error, so each takes the age right before it
   const ageRight = new RegExp(`(${NUM})\\s*${PM}\\s*(\\d+(?:\\.\\d+)?)\\s*$`);
   const agePrior = hits.map((h) => t.slice(Math.max(0, h.index - 40), h.index).match(ageRight));
+  // …or with the material between ("0.38 – 0.40 2460 ± 40 organic sediment Beta256917"): rows read depth,
+  // age, material, lab number. Only when the first lab number already has an age before it, so the
+  // previous row's age in a lab-first table isn't taken.
+  const rowRight = new RegExp(`(?:(\\d+(?:\\.\\d+)?)\\s*[–-]\\s*(\\d+(?:\\.\\d+)?)\\s+)?(${NUM})\\s*${PM}\\s*(\\d+(?:\\.\\d+)?)\\s*([A-Za-z][A-Za-z ,()/\\n-]{0,60}?)?\\s*$`);
+  const rowPrior = hits.map((h, k) => t.slice(Math.max(hits[k - 1]?.end ?? 0, h.index - 160), h.index).match(rowRight));
   const ageFirst = hits.length >= 3 && agePrior.filter(Boolean).length >= 0.6 * hits.length;
+  const rowFirst = !ageFirst && hits.length >= 3 && rowPrior[0] && rowPrior.filter(Boolean).length >= 0.6 * hits.length;
   hits.forEach((h, k) => {
     const key = h.lab.toLowerCase().replace(/[^a-z0-9]/g, '');
     if (seen.has(key)) return;
@@ -421,7 +430,11 @@ export function findDates(text) {
     const before = t.slice(Math.max(prevEnd, lineStart, h.index - 120), h.index);
     let row;
     if (ageFirst && agePrior[k]) row = { age: parseFloat(agePrior[k][1].replace(/[ ,]/g, '')), error: parseFloat(agePrior[k][2]) };
-    else row = readRow(after, before);
+    else if (rowFirst && rowPrior[k]) {
+      const m = rowPrior[k];
+      row = { age: parseFloat(m[3].replace(/[ ,]/g, '')), error: parseFloat(m[4]), materialText: m[5] || '' };
+      if (m[1] != null) { const a = parseFloat(m[1]), b = parseFloat(m[2]); row.depth = (a + b) / 2; row.thickness = Math.abs(b - a); }
+    } else row = readRow(after, before);
     if (row.age == null) return;
     seen.add(key);
     // the table's own wording between depth and age ("bivalve shell", "shell fragments and benthic
@@ -436,9 +449,21 @@ export function findDates(text) {
       method: /\bOSL\b|luminescence/i.test(context) ? 'OSL' : 'Carbon-14',
       units: row.pmc ? 'Percent modern carbon' : 'Radiocarbon years BP',
       index: h.index,
+      // tables covering several cores have a heading per core ("core KH1A - Merja Kahla")
+      core: [...t.slice(Math.max(0, h.index - 3000), h.index).matchAll(/\bcore\s+([A-Z][A-Z0-9-]*\d[A-Z0-9-]*)\s*[-–—:]\s*[A-Z]/g)].pop()?.[1] || '',
       raw: t.slice(h.index, h.end + 100).replace(/\s+/g, ' ').slice(0, 140),
     });
   });
+  // a table headed "depth in m" / "depth (m)": depths to cm, as Tilia stores them
+  if (dates.length) {
+    const head = t.slice(Math.max(0, dates[0].index - 1500), dates[0].index);
+    if (/depths?\s*(?:in\s*|\(\s*)m\b(?![a-z])/i.test(head) && dates.every((d) => d.depth == null || d.depth < 60)) {
+      for (const d of dates) {
+        if (d.depth != null) d.depth = Math.round(d.depth * 100 * 1e4) / 1e4;
+        if (d.thickness != null) d.thickness = Math.round(d.thickness * 100 * 1e4) / 1e4;
+      }
+    }
+  }
   return dates;
 }
 

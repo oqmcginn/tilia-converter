@@ -2,7 +2,7 @@
 // source; the highest-confidence candidate is shown unless the user edits it.
 
 import { splitName, formatCitation } from './extract/bib.js';
-import { guessPollenGroup, DEFAULTS_BY_TYPE } from './lookups.js';
+import { guessPollenGroup, guessPollenElement, DEFAULTS_BY_TYPE } from './lookups.js';
 import { TAXA } from './data/taxa.js';
 import { proxyVariable } from './data/variables.js';
 
@@ -63,7 +63,9 @@ export function findTaxon(name, code, { fuzzy = true } = {}) {
     const n = normTaxon(cand);
     if (n.length < 6) continue;
     let best = null;
-    for (const [k, t] of TAXON_BY_NAME) if (k[0] === n[0] && lev(k, n) <= (n.length > 9 ? 2 : 1)) { best = t; break; }
+    // family names differ by a letter or two from other families (Myricaceae / Myrtaceae): allow one slip
+    const maxD = /aceae$/.test(n) ? 1 : n.length > 9 ? 2 : 1;
+    for (const [k, t] of TAXON_BY_NAME) if (k[0] === n[0] && lev(k, n) <= maxD) { best = t; break; }
     if (best) return best;
   }
   return null;
@@ -168,6 +170,8 @@ export function addDates(state, dates) {
   }
 }
 
+const qualifierless = (s) => normTaxon(s).replace(/\s*\(.*\)$/, '').replace(/[- ]type\b/g, '').replace(/\s+undiff\.?$/, '').trim();
+
 // Fill code/element/units/group for variables the user hasn't touched: first from the
 // lab's taxon lookup (real Neotoma codes), then from dataset-type defaults.
 export function applyTypeDefaults(state) {
@@ -179,7 +183,12 @@ export function applyTypeDefaults(state) {
       v.lookup = !!hit;
       const auto = (k, flag, val) => { if (!v._edited?.[k] && (v[k] == null || v[k] === '' || v[flag])) { v[k] = val; v[flag] = true; } };
       if (hit) {
-        if (!v._edited?.name && v.name !== hit[0]) { v.rawLabel ||= v.name; v.name = hit[0]; }
+        // a qualifier the author wrote ("Clematis-type", "Pentas", "Unknown (LMP10, Montade)") is a real
+        // distinction in Neotoma: keep their name when it differs from the lookup only by that qualifier
+        // (open nomenclature — "(indeterminate)", "sp.", "cf." — is still dropped, as hand conversions do)
+        const sameTaxon = qualifierless(v.name) === qualifierless(hit[0]) && /^[A-Z]/.test(v.name) &&
+          !/\((?:indeterminate|indet\.?|giant form|large form|small form)\)|\bspp?\.|\b(?:cf|aff)\./i.test(v.name);
+        if (!v._edited?.name && v.name !== hit[0] && !sameTaxon) { v.rawLabel ||= v.name; v.name = hit[0]; }
         auto('code', '_autoCode', hit[1]);
         auto('element', '_autoElement', hit[2]);
         auto('units', '_autoUnits', v.presence ? 'present/absent' : (v.unitHint ? v._unitGuess || hit[3] : hit[3]));
@@ -197,9 +206,10 @@ export function applyTypeDefaults(state) {
         auto('units', '_autoUnits', p.units);
         auto('group', '_autoGroup', p.group);
       } else {
-        auto('element', '_autoElement', def.element ?? '');
+        const pollen = /pollen/i.test(type || '');
+        auto('group', '_autoGroup', pollen ? guessPollenGroup(v.name) : '');
+        auto('element', '_autoElement', pollen ? guessPollenElement(v.name, v.group) : (def.element ?? ''));
         auto('units', '_autoUnits', v.presence ? 'present/absent' : (v._unitGuess || def.units || ''));
-        auto('group', '_autoGroup', /pollen/i.test(type || '') ? guessPollenGroup(v.name) : '');
       }
     }
   }
@@ -267,12 +277,23 @@ export function applyAgeModel(state) {
   };
   for (const s of ds.samples) {
     if (s.age == null || s._ageFromModel) { const v = at(s.depth, 'best'); if (v != null) { s.age = v; s._ageFromModel = true; } }
-    s.ageYoung = at(s.depth, 'min');
-    s.ageOld = at(s.depth, 'max');
+    s.ageYoung = at(s.depth, 'min') ?? s.ageYoung ?? null;
+    s.ageOld = at(s.depth, 'max') ?? s.ageOld ?? null;
   }
 }
 
 export function contactFromString(s) { return splitName(s); }
+
+// A date table covering several cores ("core KH1A - Merja Kahla … core CN1 - Merja Zerga"): keep the
+// dates of this collection unit ("MYBKH1A" ends with "KH1A") and any not tied to a core.
+const coreKey = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+export function datesForCore(dates, collectionName) {
+  const cn = coreKey(collectionName);
+  const cores = [...new Set(dates.map((d) => coreKey(d.core)).filter(Boolean))];
+  const mine = cores.filter((c) => cn && (cn === c || cn.endsWith(c) || c.endsWith(cn)));
+  if (cores.length < 2 || mine.length !== 1) return dates;
+  return dates.filter((d) => !d.core || coreKey(d.core) === mine[0]);
+}
 
 // Plain object for the Tilia writer
 export function toRecord(state) {
@@ -284,7 +305,7 @@ export function toRecord(state) {
     dataset: pick('dataset'),
     contacts: state.contacts,
     publications: state.publications,
-    geochron: state.geochron,
-    data: ds ? { samples: ds.samples, variables: ds.variables } : null,
+    geochron: datesForCore(state.geochron, state.values['collectionUnit.CollectionName']),
+    data: ds ? { samples: ds.samples, variables: ds.variables, chrons: ds.chrons || [] } : null,
   };
 }

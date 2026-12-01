@@ -84,10 +84,12 @@ export const DEFAULTS_BY_TYPE = {
 };
 
 // Common pollen taxa → Neotoma ecological group code. Anything not listed is left blank for review.
-const TRSH = 'Abies Acer Alnus Betula Carpinus Carya Castanea Celtis Corylus Cupressaceae Fagus Fraxinus Ilex Juglans Juniperus Larix Liquidambar Nyssa Ostrya Picea Pinus Platanus Populus Quercus Salix Taxodium Taxus Thuja Tilia Tsuga Ulmus Ericaceae Myrica Rhamnaceae Rosaceae Sambucus Viburnum Cornus Shepherdia Ephedra Sarcobatus Olea Pistacia Phillyrea Hedera Eucalyptus Nothofagus Podocarpus Dacrydium'.split(' ');
-const UPHE = 'Poaceae Gramineae Artemisia Ambrosia Asteraceae Compositae Chenopodiaceae Amaranthaceae Cheno-Am Plantago Rumex Thalictrum Apiaceae Brassicaceae Caryophyllaceae Fabaceae Lamiaceae Polygonum Ranunculaceae Urtica Urticaceae Galium Rubiaceae Onagraceae Epilobium Saxifragaceae Sanguisorba Cerealia Liguliflorae Tubuliflorae Helianthemum Cyperaceae Filipendula Sarracenia'.split(' ');
-const VACR = 'Lycopodium Selaginella Huperzia Diphasiastrum Osmunda Pteridium Polypodiaceae Polypodium Monolete Trilete Dryopteris Equisetum Botrychium Isoetes Sphagnum Filicales Pteridophyta'.split(' ');
-const AQVP = 'Typha Sparganium Nuphar Nymphaea Potamogeton Myriophyllum Menyanthes Brasenia Sagittaria Alisma Utricularia Hippuris Callitriche'.split(' ');
+const TRSH = 'Abies Acer Alnus Betula Carpinus Carya Castanea Celtis Corylus Cupressaceae Fagus Fraxinus Ilex Juglans Juniperus Larix Liquidambar Nyssa Ostrya Picea Pinus Platanus Populus Quercus Salix Taxodium Taxus Thuja Tilia Tsuga Ulmus Ericaceae Myrica Rhamnaceae Rosaceae Sambucus Viburnum Cornus Shepherdia Ephedra Sarcobatus Olea Pistacia Phillyrea Hedera Eucalyptus Nothofagus Podocarpus Dacrydium Pinaceae Acacia Vitis Calluna Rhus Myrtaceae Buxus Cedrus Ligustrum Lonicera Cistus Erica Tamarix Ziziphus Arbutus Ceratonia Myrtus Nerium Retama Genista Rosmarinus Thymelaeaceae'.split(' ');
+const UPHE = 'Poaceae Gramineae Artemisia Ambrosia Asteraceae Compositae Chenopodiaceae Amaranthaceae Cheno-Am Plantago Rumex Thalictrum Apiaceae Brassicaceae Caryophyllaceae Fabaceae Lamiaceae Polygonum Ranunculaceae Urtica Urticaceae Galium Rubiaceae Onagraceae Epilobium Saxifragaceae Sanguisorba Cerealia Liguliflorae Tubuliflorae Helianthemum Cyperaceae Filipendula Sarracenia Blepharis Centaurea Borago Echium Heliotropium Cucumis Dipsacaceae Knautia Scabiosa Chrozophora Mercurialis Asphodelus Linum Plumbaginaceae Valerianella Cichorioideae Asteroideae Calligonum Convolvulus Euphorbia Geranium Erodium Malvaceae Ranunculus Solanaceae Cannabaceae Liliaceae Knautia Boraginaceae'.split(' ');
+const VACR = 'Lycopodium Selaginella Huperzia Diphasiastrum Osmunda Pteridium Polypodiaceae Polypodium Monolete Trilete Dryopteris Equisetum Botrychium Isoetes Sphagnum Filicales Pteridophyta Ceratopteris Pteris Ophioglossum Lygodium Cyathea Asplenium Blechnum Acrostichum Marattia Gleichenia Thelypteris Microlepia Davallia Hymenophyllum Grammitis Psilotum Anemia Schizaea Dicranopteris Cyatheaceae Monoletes Triletes Cryptogramma'.split(' ');
+// hornworts and liverworts
+const UPBR = 'Anthoceros Riccia Bryophyta Marchantia'.split(' ');
+const AQVP = 'Typha Sparganium Nuphar Nymphaea Potamogeton Myriophyllum Menyanthes Brasenia Sagittaria Alisma Utricularia Hippuris Callitriche Lythrum Ruppia'.split(' ');
 
 export function guessPollenGroup(name) {
   const n = String(name || '');
@@ -96,10 +98,19 @@ export function guessPollenGroup(name) {
   const first = n.trim().split(/[\s/-]+/)[0].replace(/[^A-Za-z]/g, '');
   const hit = (list) => list.some((t) => t.toLowerCase() === first.toLowerCase());
   if (hit(AQVP)) return 'AQVP';
+  if (hit(UPBR)) return 'UPBR';
   if (hit(VACR)) return 'VACR';
   if (hit(TRSH)) return 'TRSH';
   if (hit(UPHE)) return 'UPHE';
   return '';
+}
+
+// Element for a pollen-dataset row: spores for ferns, mosses and algae; "pollen/spore" for unknowns
+export function guessPollenElement(name, group) {
+  const n = String(name || '');
+  if (group === 'UNID' || /indeterm|unknown|unidentif/i.test(n)) return 'pollen/spore';
+  if (/^(VACR|PTER|UPBR|ALGA|FUNG)$/.test(group || '') || /monolete|trilete|spore|pteridophyt|bryophyt|sphagnum|pediastrum|botryococcus|lycopodium|selaginella|isoetes|polypod|filicales|riccia|anthoceros/i.test(n)) return 'spore';
+  return 'pollen';
 }
 
 export const COUNTRIES = 'Afghanistan Albania Algeria Andorra Angola Argentina Armenia Australia Austria Azerbaijan Bahamas Bangladesh Belarus Belgium Belize Benin Bhutan Bolivia Botswana Brazil Bulgaria Burundi Cambodia Cameroon Canada Chad Chile China Colombia Congo Croatia Cuba Cyprus Czechia Denmark Ecuador Egypt Estonia Ethiopia Fiji Finland France Gabon Georgia Germany Ghana Greece Greenland Guatemala Guinea Guyana Haiti Honduras Hungary Iceland India Indonesia Iran Iraq Ireland Israel Italy Jamaica Japan Jordan Kazakhstan Kenya Kyrgyzstan Laos Latvia Lebanon Lesotho Liberia Libya Lithuania Luxembourg Madagascar Malawi Malaysia Mali Malta Mauritania Mexico Moldova Mongolia Montenegro Morocco Mozambique Myanmar Namibia Nepal Netherlands Nicaragua Niger Nigeria Norway Oman Pakistan Panama Paraguay Peru Philippines Poland Portugal Romania Russia Rwanda Senegal Serbia Slovakia Slovenia Somalia Spain Sudan Suriname Sweden Switzerland Syria Taiwan Tajikistan Tanzania Thailand Togo Tunisia Turkey Uganda Ukraine Uruguay Uzbekistan Venezuela Vietnam Yemen Zambia Zimbabwe'.split(' ')

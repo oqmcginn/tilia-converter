@@ -7,7 +7,7 @@
 import { findCoordinates } from './text.js';
 
 const RE = {
-  depth: /^(mid(dle|point)?[\s_-]*)?depth\b|depth[\s_]*\(?(cm|m|mm)\)?$|^depth[\s_]*(cm|m|mm)$|^cm$|composite depth|^mcd\b|^depth/i,
+  depth: /^(mid(dle|point)?[\s_-]*)?depth\b|depth[\s_]*\(?(cm|m|mm)\)?$|^depth[\s_]*(cm|m|mm)$|^cm$|composite depth|^comp\.?\s*depth|^mcd\b|^depth/i,
   top: /\b(top|upper|from|start)\b.*depth|depth.*\b(top|upper|from|start)\b|^top\b|^cm[\s_]*top\b/i,
   bottom: /\b(bottom|base|lower|to|end)\b.*depth|depth.*\b(bottom|base|lower|end)\b|^(bottom|base)\b/i,
   thick: /thick/i,
@@ -15,7 +15,7 @@ const RE = {
   sample: /^(sample|sample[\s_]*(id|name|no\.?|number|code|#)|lab[\s_]*(id|code|no)|id|name|level|stratum|layer|unit|analysis[\s_]*unit|horizon|spit)$/i,
   analyst: /analyst|counted by|identified by/i,
   // columns that are derived, not raw observations
-  derived: /\b(total|sum|zone|concentration|influx|accumulation|par\b|pollen sum|ratio|index|dca|pca|axis)\b/i,
+  derived: /\b(total|sum|zone|concentration|influx|accumulation|par\b|pollen sum|ratio|index|dca|pca|axis)\b|^AP\s*\/\s*NAP$/i,
   varHeader: /^(taxon|taxa|name|species|variable|code|element|units?|context|taphonomy|group|ecological group|type)$/i,
 };
 
@@ -89,9 +89,11 @@ function cellValue(v) {
 const labelOf = (v) => (isBlank(v) ? '' : String(v).replace(/\s+/g, ' ').trim());
 
 // Strip trailing units from a column label: "Pinus (%)" → {name:"Pinus", unit:"%"}
+// Only unit-like brackets count: "Poaceae (Cerealia)", "Ilex (type 2)" and "Unknown (LMP10, Montade)" are taxon names.
+const UNITISH = /[/%‰^]|^(pct|percent|cm|mm|m|μm|µm|um|microns?|ppm|ppb|g|mg|kg|cm3|cc|ml|count|counts|particles|pieces|number|n|nisp|mni|#|no\.?|grains?|per mille|ratio|yr|years|bp|cal\.? ?(yr )?bp|ka|kyr|°c|psu|wt\.? ?%|si|ms|µs|μs)$/i;
 export function splitLabel(label) {
   const m = label.match(/^(.*?)[\s_]*[([]([^()[\]]{1,20})[)\]]\s*$/);
-  if (m && m[1]) return { name: m[1].trim(), unit: m[2].trim() };
+  if (m && m[1] && (UNITISH.test(m[2].trim()) || !/^[A-Z][a-z]/.test(m[1].trim()))) return { name: m[1].trim(), unit: m[2].trim() };
   const m2 = label.match(/^(.*?)[\s_]+(%|pct|percent|cm|mm|m|ppm|ppb|g|mg)$/i);
   if (m2 && m2[1]) return { name: m2[1].trim(), unit: m2[2] };
   return { name: label.replace(/_/g, ' ').trim(), unit: '' };
@@ -133,7 +135,10 @@ function findHeaderRow(rows) {
     if (filled.length < 3) continue;
     const textShare = filled.filter((c) => toNumber(c) == null).length / filled.length;
     const below = rows.slice(i + 1, i + 8).flat();
-    const score = filled.length * (0.5 + textShare) * (0.3 + numericShare(below));
+    // a row of steadily increasing numbers after a text corner is the depth row of a Tilia/EPD layout
+    const nums = row.slice(1).map(toNumber).filter((n) => n != null);
+    const rising = i < 3 && toNumber(row[0]) == null && nums.length >= 3 && nums.length >= 0.8 * (filled.length - 1) && nums.every((n, k) => k === 0 || n > nums[k - 1]);
+    const score = filled.length * (rising ? 2 : 0.5 + textShare) * (0.3 + numericShare(below));
     if (score > best.score) best = { idx: i, score };
   }
   return best.idx;
@@ -217,7 +222,7 @@ function parseSamplesAsRows(rows, h, sheetName, notes) {
   const body = rows.slice(h + 1).filter((r) => r.some((c) => !isBlank(c)));
   const roles = {};
   // a composite/total depth beats per-drive depths ("Drive Top Depth" … "Total Depth")
-  const composite = header.findIndex((l) => /\b(total|composite|cumulative|splice[d]?|corrected)\s+depth\b|^mcd\b/i.test(l));
+  const composite = header.findIndex((l) => /\b(total|composite|cumulative|splice[d]?|corrected)\s+depth\b|^comp\.?\s*depth|^mcd\b/i.test(l));
   if (composite >= 0) roles.depth = composite;
   const siteCol = header.findIndex((l) => /^(site|site\s*name|lake|lake\s*name|location|locality)$/i.test(l));
   header.forEach((l, i) => {
@@ -356,8 +361,12 @@ function parseVariablesAsRows(rows, h, sheetName, notes) {
   });
 
   const variables = [];
+  // chronologies by number: "#Chron2", "#Chron2.Young", "#Chron2.Old" (Tilia codes)
+  const chrons = new Map();
+  const recent = [];
   for (const row of body) {
-    const label = labelOf(row[nameCol]);
+    // EPD exports end every label with a comma ("Pinaceae,") and abbreviate (see epdName)
+    const label = epdName(labelOf(row[nameCol]).replace(/\s*,$/, ''), recent);
     const code = codeCol != null ? labelOf(row[codeCol]) : '';
     const key = (code + ' ' + label).trim();
     const cells = sampleCols.map((i) => cellValue(row[i]));
@@ -365,11 +374,22 @@ function parseVariablesAsRows(rows, h, sheetName, notes) {
     // sample-metadata rows (Tilia “#” codes or plain labels)
     if (/^#?depth|^#depth/i.test(key) || RE.depth.test(label)) { values.forEach((v, j) => { if (v != null) samples[j].depth = v; }); continue; }
     if (/#thick/i.test(key) || RE.thick.test(label)) { values.forEach((v, j) => { samples[j].thickness = v; }); continue; }
-    if (/#chron|#age/i.test(key) || (RE.age.test(label) && !/error/i.test(label))) { values.forEach((v, j) => { samples[j].age = v; }); continue; }
+    const ch = key.match(/#(?:chron|age)\s*(\d*)\s*(?:\.\s*(young|old|min|max))?/i);
+    if (ch || (RE.age.test(label) && !/error/i.test(label))) {
+      const n = Number(ch?.[1] || 1);
+      const c = chrons.get(n) || { n, name: '', ages: null, young: null, old: null };
+      const part = { young: 'young', min: 'young', old: 'old', max: 'old' }[(ch?.[2] || '').toLowerCase()] || 'ages';
+      c[part] = values;
+      // chronology name in the name column of a Tilia-coded row ("#Chron1 | Msaky et al. 2005")
+      if (part === 'ages' && code.startsWith('#') && label && !label.startsWith('#')) c.name = label;
+      chrons.set(n, c);
+      continue;
+    }
     if (/#anal\.unit|#samp\.name|#sample/i.test(key) || RE.sample.test(label)) { sampleCols.forEach((ci, j) => { samples[j].name = labelOf(row[ci]); }); continue; }
     if (/#samp\.analyst/i.test(key) || RE.analyst.test(label)) { sampleCols.forEach((ci, j) => { samples[j].analyst = labelOf(row[ci]); }); continue; }
     if (key.startsWith('#')) { notes.push(`${sheetName}: kept special row “${key}” out of the variable list.`); continue; }
     if (!label || values.every((v) => v == null)) continue;
+    recent.unshift(label);
     const { name, unit } = splitLabel(label);
     variables.push({
       name, rawLabel: label, unitHint: unitsCol != null ? labelOf(row[unitsCol]) : unit, values,
@@ -383,16 +403,56 @@ function parseVariablesAsRows(rows, h, sheetName, notes) {
     });
   }
   samples.forEach((s, j) => { if (s.depth == null && !s.name) s.name = String(j + 1); });
-  return { samples, variables, layout: 'variables-as-rows', roles: {} };
+  // a sample that is −1 in every row was not counted (barren): drop it rather than write negative counts
+  const barren = samples.map((_, j) => j).filter((j) => variables.some((v) => v.values[j] === -1) && variables.every((v) => v.values[j] == null || v.values[j] === -1));
+  if (barren.length) {
+    notes.push(`${sheetName}: ${barren.map((j) => samples[j].depth ?? samples[j].name).join(', ')} has −1 in every row (not counted) — left out.`);
+    const keep = (arr) => arr && arr.filter((_, j) => !barren.includes(j));
+    variables.forEach((v) => { v.values = keep(v.values); });
+    chrons.forEach((c) => { c.ages = keep(c.ages); c.young = keep(c.young); c.old = keep(c.old); });
+    samples.splice(0, samples.length, ...keep(samples));
+  }
+  // the first chronology gives sample ages; all are kept so each can be written back out
+  const chronList = [...chrons.values()].filter((c) => c.ages?.some((v) => v != null)).sort((a, b) => a.n - b.n);
+  chronList.forEach((c) => {
+    // calendar years AD (2031 → 1569 down-core) are kept as written, with their units
+    const v = c.ages.filter((x) => x != null);
+    c.units = v.length > 2 && v.every((x) => x > 1000 && x < 2100) && v[0] > v[v.length - 1] ? 'Calendar years AD/BC' : '';
+  });
+  if (chronList[0]) {
+    const c = chronList[0];
+    samples.forEach((s, j) => { s.age = c.ages[j] ?? null; s.ageYoung = c.young?.[j] ?? null; s.ageOld = c.old?.[j] ?? null; });
+  }
+  return { samples, variables, layout: 'variables-as-rows', roles: {}, chrons: chronList };
+}
+
+// EPD shorthand → full names: "Calluna-t." → "Calluna-type"; "P. major" after "Plantago lanceolata" →
+// "Plantago major"; "A. Liguliflorae" / "A. Tubuliflorae" → the Asteraceae subfamilies used in Neotoma
+function epdName(label, recent) {
+  let s = label.replace(/-t\.?$/, '-type').replace(/\s+ann\.$/, ' annua');
+  if (/^(A\.|Asteraceae)\s*Liguliflorae$/i.test(s)) return 'Cichorioideae';
+  if (/^(A\.|Asteraceae)\s*Tubuliflorae$/i.test(s)) return 'Asteroideae';
+  const ab = s.match(/^([A-Z])\.\s+(\S.*)$/);
+  if (ab) {
+    // the genus of a nearby row with the same initial (not a family name)
+    const g = recent.slice(0, 3).map((r) => r.split(/[\s-]/)[0]).find((w) => w[0] === ab[1] && /^[A-Z][a-z]{2,}$/.test(w) && !/aceae$/.test(w));
+    if (g) s = `${g} ${ab[2]}`;
+  }
+  return s;
 }
 
 function chooseLayout(rows, h) {
   const header = rows[h].map(labelOf);
   const body = rows.slice(h + 1);
-  if (header.some((l) => RE.depth.test(l) || RE.top.test(l) || (RE.age.test(l) && !RE.varHeader.test(l)))) return 'samples-as-rows';
   const afterFirst = header.slice(1).filter(Boolean);
   const headerNumeric = afterFirst.length ? afterFirst.filter((l) => toNumber(l) != null).length / afterFirst.length : 0;
   const firstColText = 1 - numericShare(body.map((r) => r[0]));
+  // depths across the top and taxon names down the side (Tilia/EPD layout), even when the corner
+  // cell names the depth axis ("Taxon / depth (cm)") or the core ("MYBCN1")
+  // (the numbers must start right after the corner, not in a side table further along the row)
+  const leadNumeric = header.slice(1, 4).every((l) => l && toNumber(l) != null);
+  if (leadNumeric && headerNumeric > 0.8 && afterFirst.length >= 3 && firstColText > 0.8) return 'variables-as-rows';
+  if (header.some((l) => RE.depth.test(l) || RE.top.test(l) || (RE.age.test(l) && !RE.varHeader.test(l)))) return 'samples-as-rows';
   if (RE.varHeader.test(header[0]) || headerNumeric > 0.6 || (firstColText > 0.8 && body.length > header.length)) return 'variables-as-rows';
   return 'samples-as-rows';
 }
@@ -499,6 +559,9 @@ export function analyzeWorkbook(sheets, fileName) {
         ? parseSamplesAsRows(bRows, h, label, result.notes)
         : parseVariablesAsRows(bRows, h, label, result.notes);
       if (!parsed.variables.length) continue;
+      // a core code in the corner of a depths-across sheet ("MYBCN1", "LT-98-37M") names the collection unit
+      const corner = labelOf(bRows[h][0]);
+      if (parsed.layout === 'variables-as-rows' && /^[A-Z]{2,}[A-Z0-9-]*\d[A-Z0-9-]*$/.test(corner)) result.metadata.push({ path: 'collectionUnit.CollectionName', key: 'corner cell', value: corner, source: label });
       const blockName = [sheet.name, b.label].filter(Boolean).join(' › ');
       // rows from several sites stacked in one table ("Site name" column) → one table per site
       const sites = [...new Set(parsed.samples.map((x) => x.site).filter(Boolean))];
@@ -523,5 +586,35 @@ export function analyzeWorkbook(sheets, fileName) {
     }
     result.sheets.push({ name: sheet.name, kind: 'data', detail: found > 1 ? `${found} tables (sites or side-by-side blocks)` : `${result.datasets[result.datasets.length - 1].samples.length} samples × ${result.datasets[result.datasets.length - 1].variables.length} variables` });
   }
+  mergeSampleSheets(result);
   return result;
+}
+
+// A per-sample lab sheet ("CN1 list": comp. depth, volume, lyc added, lyc counted) belongs in the counts
+// table as Neotoma laboratory rows, matched by depth, as in validated files (Sample quantity, Lycopodium spike).
+const LAB_ROWS = [
+  [/^(sample\s*)?vol(ume)?\b/i, { name: 'Sample quantity', code: 'samp.quant', element: 'volume', units: 'cm^3', group: 'LABO' }],
+  [/lyc\w*\s*(tab|tablets?)/i, { name: 'Lycopodium tablets', code: 'Lyc.tab', element: 'quantity added', units: 'number', group: 'LABO' }],
+  [/lyc\w*\s*(added|spike|spores? added)|^(exotic|spike)s?\s*added/i, { name: 'Lycopodium spike', code: 'Lyc.spik', element: 'quantity added', units: 'number', group: 'LABO' }],
+  [/lyc\w*\s*count|^(exotic|spike)s?\s*counted/i, { name: 'Lycopodium spike', code: 'Lyc.spik', element: 'counted', units: 'number', group: 'LABO' }],
+];
+function mergeSampleSheets(result) {
+  const ds = result.datasets;
+  for (const lab of [...ds]) {
+    const hits = lab.variables.map((v) => [v, LAB_ROWS.find(([re]) => re.test(v.rawLabel || v.name))?.[1]]).filter(([, m]) => m);
+    // only a sheet that is mostly lab bookkeeping (not a full data sheet that also has a volume column)
+    const measured = lab.variables.filter((v) => v.include).length;
+    if (!hits.length || hits.length < 0.5 * measured || !lab.samples.some((s) => s.depth != null)) continue;
+    const isLab = (d) => d.variables.filter((v) => LAB_ROWS.some(([re]) => re.test(v.rawLabel || v.name))).length >= 0.5 * d.variables.filter((v) => v.include).length;
+    const target = ds.filter((d) => d !== lab && !isLab(d) && d.variables.length >= 2)
+      .map((d) => ({ d, n: d.samples.filter((s) => lab.samples.some((x) => x.depth === s.depth)).length }))
+      .sort((a, b) => b.n - a.n)[0];
+    if (!target || target.n < 0.8 * target.d.samples.length) continue;
+    const at = (v) => target.d.samples.map((s) => { const j = lab.samples.findIndex((x) => x.depth === s.depth); return j >= 0 ? v.values[j] : null; });
+    target.d.variables.unshift(...hits.map(([v, m]) => ({ ...m, rawLabel: v.rawLabel || v.name, values: at(v), unitHint: m.units, include: true, presence: false, _autoCode: true })));
+    ds.splice(ds.indexOf(lab), 1);
+    result.notes.push(`${lab.sheet}: ${hits.map(([v]) => `“${v.rawLabel || v.name}”`).join(', ')} added to ${target.d.sheet} as laboratory rows (matched by depth).`);
+    const sh = result.sheets.find((x) => lab.sheet.startsWith(x.name));
+    if (sh) { sh.kind = 'merged'; sh.detail = `sample volumes / spike counts added to ${target.d.sheet}`; }
+  }
 }

@@ -20,7 +20,7 @@ import { findCoordinates, findDates, findAltitude, findDOI, findGeography, findS
 import { analyzeWorkbook, toNumber, splitLabel, normalizeUnit, parseCoordValue } from '../js/extract/spreadsheet.js';
 import { parseRIS, parseBibTeX, splitName, formatCitation } from '../js/extract/bib.js';
 import { buildTilia, validate, makeCodes, dateToSerial } from '../js/tilia.js';
-import { findTaxon, emptyState, pickDataset, applyAgeModel } from '../js/record.js';
+import { findTaxon, emptyState, pickDataset, applyAgeModel, applyTypeDefaults, datesForCore } from '../js/record.js';
 import { parseMaterialSections, occurrencesToDataset, claudeFaunaToDataset } from '../js/extract/fauna.js';
 import { buildClaudeRequest } from '../js/ai.js';
 import { proxyVariable } from '../js/data/variables.js';
@@ -122,6 +122,58 @@ test('Tilia-style descriptor columns', () => {
   eq(ds.samples.map((s) => s.depth), [5, 15]);
   const v = ds.variables[0];
   eq([v.code, v.name, v.element, v.unitHint, v.group], ['Pin', 'Pinus', 'pollen', 'NISP', 'TRSH']);
+});
+test('Depths across with a "Taxon / depth (cm)" corner, several chronologies', () => {
+  const rows = [
+    ['Taxon / depth (cm)', 1, 3, 6],
+    ['#Chron1', 2031, 2011, 1980],
+    ['#Chron2', -26, 7, 45],
+    ['#Chron2.Young', -47, -7, 32],
+    ['#Chron2.Old', -2, 23, 63],
+    ['Poaceae (Cerealia)', 0, 2, 1],
+    ['Unknown (LMP10, Montade)', 1, 0, 0],
+  ];
+  const ds = analyzeWorkbook([{ name: 'Raw counts', rows }], 'f').datasets[0];
+  eq(ds.layout, 'variables-as-rows');
+  eq(ds.samples.map((s) => s.depth), [1, 3, 6]); eq(ds.samples.map((s) => s.age), [2031, 2011, 1980]);
+  eq(ds.variables.map((v) => v.name), ['Poaceae (Cerealia)', 'Unknown (LMP10, Montade)']);
+  eq(ds.chrons.map((c) => [c.n, c.units]), [[1, 'Calendar years AD/BC'], [2, '']]);
+  eq(ds.chrons[1].young, [-47, -7, 32]);
+  const xml = buildTilia({ site: {}, collectionUnit: {}, dataset: { DatasetType: 'pollen' }, contacts: [], publications: [], geochron: [], data: { samples: ds.samples, variables: ds.variables.map((v) => ({ ...v, include: true })), chrons: ds.chrons } });
+  ok(xml.includes('<text>#Chron2.Old</text>') && xml.includes('<ChronNumber>2</ChronNumber>') && xml.includes('<AgeUnits>Calendar years AD/BC</AgeUnits>'));
+});
+test('EPD export: trailing commas, core name in the corner', () => {
+  const ds = analyzeWorkbook([{ name: 'raw', rows: [['MYBCN1', 7, 15, 45], ['Pinaceae,', 7, 8, 10], ['Sum 2,', 20, 20, 20]] }], 'f').datasets[0];
+  eq(ds.samples.map((s) => s.depth), [7, 15, 45]);
+  eq(ds.variables.map((v) => [v.name, v.include]), [['Pinaceae', true], ['Sum 2', false]]);
+});
+test('Per-sample lab sheet merged into the counts by depth; barren sample dropped', () => {
+  const r = analyzeWorkbook([
+    { name: 'raw', rows: [['MYBKH1A', 1, 5, 221], ['Pinaceae,', 5, 13, -1], ['Cedrus,', '', 7, -1]] },
+    { name: 'list', rows: [['MYBKH1A', 'comp. depth', 'volume', 'lyc added', 'lyc counted'], ['0-2', 1, 1.5, 20848, 386], ['4-6', 5, 2, 20848, 387]] },
+  ], 'f');
+  eq(r.datasets.length, 1);
+  const ds = r.datasets[0];
+  eq(ds.samples.map((s) => s.depth), [1, 5]);
+  eq(ds.variables.slice(0, 3).map((v) => [v.name, v.element, v.values]), [['Sample quantity', 'volume', [1.5, 2]], ['Lycopodium spike', 'quantity added', [20848, 20848]], ['Lycopodium spike', 'counted', [386, 387]]]);
+  eq(r.metadata.find((m) => m.path === 'collectionUnit.CollectionName').value, 'MYBKH1A');
+});
+test('Date table: depth (m), age, material, lab number; several cores', () => {
+  const txt = 'Table 1 Radiocarbon dates\ndepth in\nm\n14C age Material Laboratory number\ncore KH1A - Merja Kahla\n0.38 – 0.40 2460 \n± 40\norganic\nsediment\nBeta256917 \u0000 23.7 BCE758-679\n1.05 – 1.08 4300 \n± 40\norganic\nsediment\nBeta256918 \u0000 22.8\ncore CN1 - Merja Zerga\n0.72 – 0.74 1340 \n± 40\norganic\nsediment\nBeta256915 \u0000 21.9 CE641-774';
+  const d = findDates(txt);
+  eq(d.map((x) => [x.labNumber, x.age, x.error, x.depth, x.thickness, x.material, x.core]), [
+    ['Beta-256917', 2460, 40, 39, 2, 'Organic sediment', 'KH1A'], ['Beta-256918', 4300, 40, 106.5, 3, 'Organic sediment', 'KH1A'], ['Beta-256915', 1340, 40, 73, 2, 'Organic sediment', 'CN1']]);
+  eq(datesForCore(d, 'MYBKH1A').map((x) => x.labNumber), ['Beta-256917', 'Beta-256918']);
+  eq(findCollectionDate('The canal opened in 1953 and core 77001 was collected in the late 1970s. Three cores were taken in May 2007 using a corer.').value, '2007-05');
+});
+test('Author qualifiers kept; Myricaceae is not Myrtaceae', () => {
+  const st = emptyState();
+  st.values['dataset.DatasetType'] = 'pollen';
+  st.datasets.push({ samples: [{ depth: 1 }], variables: ['Clematis-type', 'Pentas', 'Myricaceae', 'Ceratopteris cornuta', 'Testudinidae (indeterminate)'].map((name) => ({ name, values: [1] })) });
+  applyTypeDefaults(st);
+  const v = st.datasets[0].variables;
+  eq(v.map((x) => x.name), ['Clematis-type', 'Pentas', 'Myricaceae', 'Ceratopteris cornuta', 'Testudinidae']);
+  eq(v[3].element, 'spore');
 });
 test('Metadata sheet and date sheet', () => {
   const r = analyzeWorkbook([

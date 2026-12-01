@@ -124,9 +124,15 @@ export function buildTilia(record, options = {}) {
   const pubIds = publications.map((_, i) => i + 1);
 
   // ---- Spreadsheet ----
-  const chronName = dataset.ChronologyName || 'Author generated';
   const S = data?.samples || [];
+  // chronologies read from a Tilia-layout sheet (#Chron1, #Chron2 …): the first gives sample ages
+  const sheetChrons = data?.chrons || [];
+  const chronName = dataset.ChronologyName || sheetChrons[0]?.name || 'Author generated';
+  const ageUnits = dataset.AgeUnits || sheetChrons[0]?.units || 'Calibrated radiocarbon years BP';
   const hasAges = options.includeAges !== false && S.some((s) => s.age != null);
+  const extraChrons = hasAges ? sheetChrons.slice(1).map((c, i) => ({ ...c, num: i + 2, name: c.name || `Chronology ${i + 2}` })) : [];
+  // age ranges the authors supplied are data, not a modelling option
+  const sheetRanges = sheetChrons[0] && (sheetChrons[0].young || sheetChrons[0].old);
   x.open('SpreadSheetBook');
   x.open('SpreadSheetOptions');
   const opts = { HeaderRow: 0, FontName: 'Arial', FontSize: 9, DefaultColWidth: 64, DefaultRowHeight: 18, PercentDecimalPlaces: 2, CheckDupCodes: 'True', CaseSensitiveCodes: 'False', CodesVisible: 'True', ElementsVisible: 'True', UnitsVisible: 'True', ContextsVisible: 'False', TaphonomyVisible: 'False', GroupsVisible: 'True' };
@@ -142,8 +148,14 @@ export function buildTilia(record, options = {}) {
     if (hasAges) metaRows.push({ code: '#Chron1', name: chronName, vals: S.map((s) => s.age) });
     // modelled age range, as Tilia files from Bacon/clam output carry it
     const modelLabel = dataset.AgeModel || chronName;
-    if (hasAges && options.includeAgeRanges && S.some((s) => s.ageYoung != null)) metaRows.push({ code: '#Chron1.Young', name: `${modelLabel} min age`, vals: S.map((s) => s.ageYoung ?? null) });
-    if (hasAges && options.includeAgeRanges && S.some((s) => s.ageOld != null)) metaRows.push({ code: '#Chron1.Old', name: `${modelLabel} max age`, vals: S.map((s) => s.ageOld ?? null) });
+    const ranges = options.includeAgeRanges || sheetRanges;
+    if (hasAges && ranges && S.some((s) => s.ageYoung != null)) metaRows.push({ code: '#Chron1.Young', name: `${modelLabel} min age`, vals: S.map((s) => s.ageYoung ?? null) });
+    if (hasAges && ranges && S.some((s) => s.ageOld != null)) metaRows.push({ code: '#Chron1.Old', name: `${modelLabel} max age`, vals: S.map((s) => s.ageOld ?? null) });
+    for (const c of extraChrons) {
+      metaRows.push({ code: `#Chron${c.num}`, name: c.name, vals: c.ages });
+      if (c.young) metaRows.push({ code: `#Chron${c.num}.Young`, name: `${c.name} min age`, vals: c.young });
+      if (c.old) metaRows.push({ code: `#Chron${c.num}.Old`, name: `${c.name} max age`, vals: c.old });
+    }
     if (S.some((s) => s.analyst)) metaRows.push({ code: '#Samp.Analyst', name: 'Sample Analyst', vals: S.map((s) => s.analyst || null), contact: true });
     const firstVarRow = 3 + metaRows.length;
     const descCols = [
@@ -283,11 +295,10 @@ export function buildTilia(record, options = {}) {
     x.leaf('ChronNumber', 1);
     x.leaf('ChronologyName', hasAges ? chronName : (dataset.ChronologyName || 'Author provided'));
     if (hasAges) {
-      x.leaf('AgeUnits', dataset.AgeUnits || 'Calibrated radiocarbon years BP');
+      x.leaf('AgeUnits', ageUnits);
       x.leaf('Default', 'True');
       x.leaf('Model', dataset.AgeModel || chronName);
-      x.leaf('AgeBoundOlder', Math.ceil(Math.max(...ages) / 10) * 10);
-      x.leaf('AgeBoundYounger', Math.floor(Math.min(...ages) / 10) * 10);
+      writeBounds(x, ages, ageUnits);
     } else {
       x.leaf('Default', 'False');
       x.leaf('Model', dataset.AgeModel);
@@ -315,11 +326,30 @@ export function buildTilia(record, options = {}) {
       x.close('ChronControls');
     }
     x.close('AgeModel');
+    for (const c of extraChrons) {
+      const a = c.ages.filter((v) => v != null);
+      x.open('AgeModel');
+      x.leaf('ChronNumber', c.num);
+      x.leaf('ChronologyName', c.name);
+      x.leaf('AgeUnits', c.units || 'Calibrated radiocarbon years BP');
+      x.leaf('Default', 'False');
+      x.leaf('Model', c.name);
+      writeBounds(x, a, c.units);
+      x.close('AgeModel');
+    }
     x.close('AgeModels');
   }
 
   x.close('TiliaFile');
   return x.toString();
+}
+
+// in years AD the oldest age is the smallest number
+function writeBounds(x, ages, units) {
+  const ad = /AD\/BC|\bAD\b|\bCE\b/.test(units || '');
+  const lo = Math.floor(Math.min(...ages) / 10) * 10, hi = Math.ceil(Math.max(...ages) / 10) * 10;
+  x.leaf('AgeBoundOlder', ad ? lo : hi);
+  x.leaf('AgeBoundYounger', ad ? hi : lo);
 }
 
 // "Anderson et al. 2010" / "Rushton and Walsh 2021"
