@@ -11,6 +11,7 @@ import { DATASET_TYPES, COLLECTION_TYPES, DEPOSITIONAL_ENVIRONMENTS } from './lo
 import { MODELS, extractWithClaude } from './ai.js';
 import { claudeFaunaToDataset } from './extract/fauna.js';
 import { resolveOrcids, normalizeOrcid, orcidChecksumOK, confidenceLabel } from './orcid.js';
+import { KINDS, PARTS, composeReport, githubIssueUrl, mailtoUrl, msFormUrl, FEEDBACK_EMAIL, FEEDBACK_FORM_URL } from './feedback.js';
 
 const $ = (sel) => document.querySelector(sel);
 const STORE_KEY = 'tilia-converter:v1';
@@ -823,6 +824,63 @@ async function loadSample() {
 }
 
 // ---------- wire up ----------
+// ---------- feedback ----------
+// part of the conversion that matches the open review tab, so the form starts in the right place
+const TAB_PART = { site: 'Site', collectionUnit: 'Collection unit', dataset: 'Dataset / data table', data: 'Dataset / data table', geochron: 'Dates & age model', publications: 'Publications & contacts', contacts: 'Publications & contacts' };
+function initFeedback() {
+  const dlg = $('#feedback');
+  $('#fb-kind').append(...KINDS.map(([v, l]) => h('option', { value: v }, l)));
+  $('#fb-part').append(...PARTS.map((p) => h('option', { value: p }, p)));
+  const form = () => ({ kind: $('#fb-kind').value, part: $('#fb-part').value, text: $('#fb-text').value, expected: $('#fb-expected').value, name: $('#fb-name').value, includeSummary: $('#fb-summary').checked });
+  const preview = () => {
+    $('#fb-expected-row').hidden = !['wrong', 'missing'].includes($('#fb-kind').value);
+    $('#fb-preview').textContent = composeReport(form(), state).plain;
+  };
+  const open = (kind) => {
+    $('#fb-kind').value = kind || 'wrong';
+    $('#fb-part').value = TAB_PART[activeTab] || 'Website / other';
+    if (kind === 'idea') $('#fb-part').value = 'Website / other';
+    $('#fb-email').hidden = !FEEDBACK_EMAIL;
+    // with a Microsoft Form configured it is the main route; GitHub stays for people with accounts
+    $('#fb-form-open').hidden = $('#fb-note-form').hidden = !FEEDBACK_FORM_URL;
+    $('#fb-note-github').hidden = !!FEEDBACK_FORM_URL;
+    $('#fb-github').classList.toggle('primary', !FEEDBACK_FORM_URL);
+    preview();
+    dlg.showModal();
+    $('#fb-text').focus();
+  };
+  $('#btn-feedback').addEventListener('click', () => open('wrong'));
+  document.querySelectorAll('[data-feedback]').forEach((b) => b.addEventListener('click', () => open(b.dataset.feedback)));
+  $('#fb-form').addEventListener('input', preview);
+  $('#fb-form').addEventListener('change', preview);
+  const ready = () => {
+    if ($('#fb-text').value.trim()) return true;
+    $('#fb-text').reportValidity();
+    return false;
+  };
+  $('#fb-form-open').addEventListener('click', async () => {
+    if (!ready()) return;
+    const f = form();
+    const { url, prefilled } = msFormUrl(f, state);
+    // open first (browsers block pop-ups opened after an await), then copy the full report
+    window.open(url, '_blank', 'noopener');
+    try { await navigator.clipboard.writeText(composeReport(f, state).plain); toast(prefilled ? 'Form opened and filled in — your full report is also copied' : 'Report copied — paste it into the form and submit'); }
+    catch { toast('Form opened — copy the preview text into it'); $('.fb-preview').open = true; }
+  });
+  $('#fb-github').addEventListener('click', () => {
+    if (!ready()) return;
+    const f = form();
+    window.open(githubIssueUrl(composeReport(f, state), f.kind), '_blank', 'noopener');
+    toast('Opened GitHub — check the issue and click “Submit new issue”');
+  });
+  $('#fb-email').addEventListener('click', () => { if (ready()) location.href = mailtoUrl(composeReport(form(), state)); });
+  $('#fb-copy').addEventListener('click', async () => {
+    if (!ready()) return;
+    try { await navigator.clipboard.writeText(composeReport(form(), state).plain); toast('Feedback copied — paste it into an email or message'); }
+    catch { toast('Copy failed — select the preview text instead'); $('.fb-preview').open = true; }
+  });
+}
+
 function init() {
   restore();
   $('#ai-model').replaceChildren(...MODELS.map(([id, label]) => h('option', { value: id }, label)));
@@ -846,6 +904,7 @@ function init() {
   $('#opt-geocode').addEventListener('change', (e) => { if (e.target.checked) scheduleGeocode(); });
   $('#doi-form').addEventListener('submit', (e) => { e.preventDefault(); const v = $('#doi-input').value; if (v.trim()) { addDOI(v); $('#doi-input').value = ''; } });
   $('#ai-run').addEventListener('click', runClaude);
+  initFeedback();
 
   for (const [id, key] of [['#opt-ages', 'includeAges'], ['#opt-agerange', 'includeAgeRanges']]) {
     $(id).addEventListener('change', (e) => { state.options[key] = e.target.checked; refreshExport(); persist(); });

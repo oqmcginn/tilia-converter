@@ -21,6 +21,7 @@
       </div>
     </div>
     <nav class="top-actions">
+      <button class="ghost" id="btn-feedback" type="button">Feedback</button>
       <button class="ghost" id="btn-sample" type="button">Try sample data</button>
       <button class="ghost" id="btn-load" type="button">Open project</button>
       <button class="ghost" id="btn-save" type="button">Save project</button>
@@ -76,6 +77,7 @@
             <button id="btn-report" type="button">Report JSON</button>
           </div>
         </div>
+        <p class="muted fb-hint">Something come out wrong? <button type="button" class="linklike" data-feedback="wrong">Tell us</button> — reports help improve the converter.</p>
       </section>
     </aside>
 
@@ -94,8 +96,33 @@
   </main>
 
   <footer class="foot">
+    <p><button type="button" class="linklike" data-feedback="idea">Send feedback or a suggestion</button></p>
     <p>Output matches the structure of files saved by Tilia 3.0.3. Always open the output in <a href="https://www.neotomadb.org/apps/tilia" target="_blank" rel="noopener">Tilia</a> and check it before submitting to <a href="https://www.neotomadb.org/" target="_blank" rel="noopener">Neotoma</a>.</p>
   </footer>
+
+  <dialog id="feedback" aria-labelledby="fb-title">
+    <form method="dialog" id="fb-form">
+      <h2 id="fb-title">Feedback &amp; suggestions</h2>
+      <p class="muted">Tell us what went wrong or what would help. The project team reads every report.</p>
+      <label class="fld"><span>What kind of feedback?</span><select id="fb-kind"></select></label>
+      <label class="fld"><span>Which part?</span><select id="fb-part"></select></label>
+      <label class="fld"><span>What happened, or what’s your suggestion?</span><textarea id="fb-text" rows="4" required placeholder="e.g. The site name came out as “Pollen Lakes”, which is a figure label"></textarea></label>
+      <label class="fld" id="fb-expected-row"><span>What should it be? <em>(optional)</em></span><textarea id="fb-expected" rows="2" placeholder="e.g. Nastapoka Strait"></textarea></label>
+      <label class="fld"><span>Your name or email, if you’d like a reply <em>(optional — it will be public on GitHub)</em></span><input id="fb-name" autocomplete="off"></label>
+      <label class="check"><input type="checkbox" id="fb-summary" checked> Include a summary of this conversion (file names, the metadata chosen, table size and warnings — no data values or contact details)</label>
+      <details class="fb-preview"><summary>Preview what will be sent</summary><pre id="fb-preview"></pre></details>
+      <div class="fb-actions">
+        <button type="button" class="primary" id="fb-form-open" hidden>Open feedback form</button>
+        <button type="button" id="fb-github">Send via GitHub</button>
+        <button type="button" id="fb-email" hidden>Email instead</button>
+        <button type="button" id="fb-copy">Copy text</button>
+        <span class="spacer"></span>
+        <button type="submit" class="ghost" value="cancel">Close</button>
+      </div>
+      <p class="muted fb-note" id="fb-note-form" hidden>“Open feedback form” copies your report and opens the project’s Microsoft Form in a new tab — no account needed. Paste the report into the form and submit. Have a GitHub account? “Send via GitHub” opens a public issue instead.</p>
+      <p class="muted fb-note" id="fb-note-github">“Send via GitHub” opens a pre-filled issue in a new tab (a free GitHub account is needed). No account? Use “Copy text” and paste it into an email to the project team.</p>
+    </form>
+  </dialog>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script type="module" src="js/app.js"></script>
