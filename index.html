@@ -95,7 +95,7 @@
         <details id="local-details">
           <summary><h2><span class="step alt">◆</span> Second opinion from a local model <em>experimental</em></h2></summary>
           <p class="muted">Where the converter found several possible values (site name, coordinates, collection date, core name…), a free open-weight model running on your own computer can check which one the paper supports. It picks only among the values found, or from Neotoma’s list of depositional environments, and must quote the sentence that supports its choice; picks it can’t back up are ignored. Nothing leaves your computer.</p>
-          <p class="muted local-setup">Needs <a href="https://ollama.com/download" target="_blank" rel="noopener">Ollama</a> running with a model (e.g. <code>ollama pull qwen3:8b</code>, about 5 GB; 16 GB of memory is enough) and this site allowed: start it with <code>OLLAMA_ORIGINS=https://oqmcginn.github.io ollama serve</code>.</p>
+          <p class="muted local-setup">Needs <a href="https://ollama.com/download" target="_blank" rel="noopener">Ollama</a> running with a model (e.g. <code>ollama pull qwen3:8b</code>, about 5 GB; 16 GB of memory is enough) and this site allowed: start it with <code>OLLAMA_ORIGINS=https://oqmcginn.github.io ollama serve</code>. In Chrome, click <b>Allow</b> when asked about access to your local network.</p>
           <label class="field"><span>Model</span><select id="local-model"><option value="">Looking for Ollama…</option></select></label>
           <button id="local-run" type="button" class="wide">Check uncertain fields</button>
           <p class="status" id="local-status" role="status"></p>
