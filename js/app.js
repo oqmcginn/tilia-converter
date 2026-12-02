@@ -11,6 +11,7 @@ import { DATASET_TYPES, COLLECTION_TYPES, DEPOSITIONAL_ENVIRONMENTS } from './lo
 import { MODELS, extractWithClaude } from './ai.js';
 import { claudeFaunaToDataset } from './extract/fauna.js';
 import { resolveOrcids, normalizeOrcid, orcidChecksumOK, confidenceLabel } from './orcid.js';
+import { listLocalModels, checkWithLocalModel, DEFAULT_LOCAL_MODEL } from './local.js';
 import { KINDS, PARTS, composeReport, githubIssueUrl, mailtoUrl, msFormUrl, FEEDBACK_EMAIL, FEEDBACK_FORM_URL } from './feedback.js';
 
 const $ = (sel) => document.querySelector(sel);
@@ -824,6 +825,66 @@ async function loadSample() {
 }
 
 // ---------- wire up ----------
+// ---------- local model (Ollama) ----------
+const FIELD_LABEL = { 'site.SiteName': 'Site name', 'site.coords': 'Coordinates', 'site.Altitude': 'Altitude', 'collectionUnit.CollectionDate': 'Collection date', 'collectionUnit.CollectionName': 'Collection name', 'collectionUnit.CollectionType': 'Collection type', 'collectionUnit.WaterDepth': 'Water depth', 'collectionUnit.DepositionalEnvironment': 'Depositional environment', 'dataset.DatasetType': 'Dataset type' };
+async function findLocalModels() {
+  const sel = $('#local-model');
+  try {
+    const names = await listLocalModels();
+    sel.replaceChildren(...(names.length ? names : ['']).map((n) => h('option', { value: n }, n || 'No models — run: ollama pull qwen3:8b')));
+    if (names.includes(DEFAULT_LOCAL_MODEL)) sel.value = DEFAULT_LOCAL_MODEL;
+    return names.length > 0;
+  } catch {
+    sel.replaceChildren(h('option', { value: '' }, 'Ollama not found on this computer'));
+    return false;
+  }
+}
+async function runLocal() {
+  const status = $('#local-status');
+  status.classList.remove('err');
+  const texts = [...pubTexts.values()];
+  if (!texts.length) { status.textContent = 'Add a publication first (re-add it if the page was reloaded).'; status.classList.add('err'); return; }
+  if (!$('#local-model').value && !(await findLocalModels())) { status.textContent = 'Ollama isn’t reachable — see the setup note above.'; status.classList.add('err'); return; }
+  const btn = $('#local-run');
+  btn.disabled = true;
+  const list = $('#local-results');
+  list.replaceChildren();
+  try {
+    const text = texts.map((t) => t.pages.map((p) => p.text).join('\n')).join('\n');
+    const res = await checkWithLocalModel(state, text, { model: $('#local-model').value, onProgress: (m) => { status.textContent = `Checking ${m}…`; } });
+    for (const r of res) {
+      const label = FIELD_LABEL[r.path] || r.path;
+      list.append(r.verified
+        ? h('li', {}, h('b', {}, label), ': ', String(r.value), r.quote ? h('q', {}, r.quote) : null)
+        : h('li', { class: 'skip' }, h('b', {}, label), ': ', r.value == null ? 'no answer from the text' : `${r.value} — ignored (quote not found in the paper)`));
+    }
+    const n = res.filter((r) => r.verified).length;
+    status.textContent = res.length ? `Done: ${n} of ${res.length} fields backed by a quote. Its picks are marked ◆ in the review.` : 'Nothing uncertain to check.';
+    renderAll(); persist();
+  } catch (err) {
+    console.error(err);
+    status.textContent = /Failed to fetch|NetworkError/i.test(err.message) ? 'Ollama refused the request — start it with OLLAMA_ORIGINS set (see above).' : err.message;
+    status.classList.add('err');
+  } finally { btn.disabled = false; }
+}
+
+// ---------- introduction ----------
+// shown until the user hides it (remembered per browser); the Help button brings it back
+const INTRO_KEY = 'tilia-converter:intro-hidden';
+function initIntro() {
+  const intro = $('#intro');
+  let hidden = false;
+  try { hidden = localStorage.getItem(INTRO_KEY) === '1'; } catch { /* storage blocked: show it */ }
+  intro.hidden = hidden;
+  const remember = (v) => { try { localStorage.setItem(INTRO_KEY, v ? '1' : '0'); } catch { /* ignore */ } };
+  $('#intro-hide').addEventListener('click', () => { intro.hidden = true; remember(true); });
+  $('#btn-help').addEventListener('click', () => {
+    intro.hidden = false; remember(false);
+    intro.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+  $('#intro-sample').addEventListener('click', () => $('#btn-sample').click());
+}
+
 // ---------- feedback ----------
 // part of the conversion that matches the open review tab, so the form starts in the right place
 const TAB_PART = { site: 'Site', collectionUnit: 'Collection unit', dataset: 'Dataset / data table', data: 'Dataset / data table', geochron: 'Dates & age model', publications: 'Publications & contacts', contacts: 'Publications & contacts' };
@@ -905,6 +966,9 @@ function init() {
   $('#doi-form').addEventListener('submit', (e) => { e.preventDefault(); const v = $('#doi-input').value; if (v.trim()) { addDOI(v); $('#doi-input').value = ''; } });
   $('#ai-run').addEventListener('click', runClaude);
   initFeedback();
+  initIntro();
+  $('#local-run').addEventListener('click', runLocal);
+  $('#local-details').addEventListener('toggle', (e) => { if (e.target.open) findLocalModels(); });
 
   for (const [id, key] of [['#opt-ages', 'includeAges'], ['#opt-agerange', 'includeAgeRanges']]) {
     $(id).addEventListener('change', (e) => { state.options[key] = e.target.checked; refreshExport(); persist(); });

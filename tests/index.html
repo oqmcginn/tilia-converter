@@ -20,9 +20,10 @@ import { findCoordinates, findDates, findAltitude, findDOI, findGeography, findS
 import { analyzeWorkbook, toNumber, splitLabel, normalizeUnit, parseCoordValue } from '../js/extract/spreadsheet.js';
 import { parseRIS, parseBibTeX, splitName, formatCitation } from '../js/extract/bib.js';
 import { buildTilia, validate, makeCodes, dateToSerial } from '../js/tilia.js';
-import { findTaxon, emptyState, pickDataset, applyAgeModel, applyTypeDefaults, datesForCore } from '../js/record.js';
+import { findTaxon, emptyState, pickDataset, applyAgeModel, applyTypeDefaults, datesForCore, addCandidate } from '../js/record.js';
 import { parseMaterialSections, occurrencesToDataset, claudeFaunaToDataset } from '../js/extract/fauna.js';
 import { buildClaudeRequest } from '../js/ai.js';
+import { quoteFound, questionsFor, quoteNamesValue } from '../js/local.js';
 import { proxyVariable } from '../js/data/variables.js';
 import { findFaunalTables, tableToDataset } from '../js/extract/tables.js';
 import { guessPollenGroup } from '../js/lookups.js';
@@ -165,6 +166,24 @@ test('Date table: depth (m), age, material, lab number; several cores', () => {
     ['Beta-256917', 2460, 40, 39, 2, 'Organic sediment', 'KH1A'], ['Beta-256918', 4300, 40, 106.5, 3, 'Organic sediment', 'KH1A'], ['Beta-256915', 1340, 40, 73, 2, 'Organic sediment', 'CN1']]);
   eq(datesForCore(d, 'MYBKH1A').map((x) => x.labNumber), ['Beta-256917', 'Beta-256918']);
   eq(findCollectionDate('The canal opened in 1953 and core 77001 was collected in the late 1970s. Three cores were taken in May 2007 using a corer.').value, '2007-05');
+});
+test('Local model: quotes must be in the paper; only uncertain fields are asked', () => {
+  const text = 'Three cores were taken in May 2007 using van der Horst\nand van der Staay corers. The Nador Canal opened in 1953.';
+  ok(quoteFound('Three cores were taken in May 2007', text));
+  ok(quoteFound('“Three cores were taken in May 2007 using van der Horst and van der Staay corers.”', text));
+  ok(!quoteFound('The cores were collected in June 2008', text));
+  ok(!quoteFound('2007', text));
+  ok(quoteNamesValue('Fossils from San Clemente Island were collected', 'site.SiteName', { value: 'San Clemente Island' }));
+  ok(!quoteNamesValue('Fossils are compared with those from Daisy Cave', 'site.SiteName', { value: 'San Clemente Island' }));
+  ok(quoteNamesValue('The core was retrieved in May 2007', 'collectionUnit.CollectionDate', { value: '2007-05' }));
+  ok(quoteNamesValue('Merja Kahla (34 ◦ 52 ′ 15.9 ’’ N', 'site.coords', { lat: 34.871 }));
+  ok(quoteFound('34° 52′ 15.9″ N; 6° 15′ 24.66″ W', 'taken in the low marsh of Merja Kahla (34 ◦ 52 ′ 15.9 ’’ N; 6 ◦ 15 ′ 24.66 ’’ W), at 0.53 m'));
+  const st = emptyState();
+  addCandidate(st, 'collectionUnit.CollectionDate', { value: '1953', source: 'a', confidence: 0.5 });
+  addCandidate(st, 'collectionUnit.CollectionDate', { value: '2007-05', source: 'b', confidence: 0.5 });
+  addCandidate(st, 'site.Altitude', { value: 5, source: 'a', confidence: 0.5 });
+  st.edited['collectionUnit.DepositionalEnvironment'] = true;
+  eq(questionsFor(st).map((q) => q.path), ['site.SiteName', 'collectionUnit.CollectionDate']);
 });
 test('Author qualifiers kept; Myricaceae is not Myrtaceae', () => {
   const st = emptyState();

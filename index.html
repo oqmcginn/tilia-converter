@@ -21,6 +21,7 @@
       </div>
     </div>
     <nav class="top-actions">
+      <button class="ghost" id="btn-help" type="button" aria-controls="intro">Help</button>
       <button class="ghost" id="btn-feedback" type="button">Feedback</button>
       <button class="ghost" id="btn-sample" type="button">Try sample data</button>
       <button class="ghost" id="btn-load" type="button">Open project</button>
@@ -29,6 +30,33 @@
       <input type="file" id="project-input" accept=".json" hidden>
     </nav>
   </header>
+
+  <section class="intro" id="intro" aria-labelledby="intro-title">
+    <div class="intro-head">
+      <div>
+        <h2 id="intro-title">Turn data and publications into Tilia files for Neotoma</h2>
+        <p>Add a study’s data spreadsheet and its publication. The converter reads them, fills in as much of the Tilia record as it can — site, collection unit, dataset, dates, age model, publication and contacts — and shows where every value came from so you can check it before downloading a <code>.tlx</code> file to open in Tilia.</p>
+      </div>
+      <button type="button" class="ghost" id="intro-hide">Hide introduction</button>
+    </div>
+
+    <ol class="intro-steps">
+      <li><b>Add sources.</b> Drop in the data spreadsheet and the paper (PDF), or paste a DOI. Add both when you can: many papers don’t print the counts, and the spreadsheet rarely names the site.</li>
+      <li><b>Review.</b> Go through the tabs on the right. Each field shows its value, a confidence bar and its source; click a suggestion to use it, or type your own. Start with the <b>site name</b> — for papers covering several sites, set it first and the rest follows that site.</li>
+      <li><b>Export.</b> Fix anything listed under Export, then download the <code>.tlx</code>. Always open it in Tilia and check it before submitting to Neotoma.</li>
+    </ol>
+
+    <div class="intro-features">
+      <div><h3>Spreadsheets</h3><p>Excel, CSV or ODS, with samples in rows or taxa in rows (Tilia/EPD layout). Depths, ages, chronologies, sample volumes and <i>Lycopodium</i> spikes are recognised; totals, sums and derived values are left out. Taxon names, codes and groups follow the lab’s hand-made files.</p></div>
+      <div><h3>Publications</h3><p>PDF or text. Finds coordinates, altitude, water depth, core names, collection dates, depositional environment and radiocarbon dates (including multi-core date tables), plus faunal lists in vertebrate papers. RIS and BibTeX citations are read too.</p></div>
+      <div><h3>Online lookups <em>optional</em></h3><p>CrossRef completes the citation from the DOI, ORCID suggests authors’ iDs with a confidence score, and OpenStreetMap fills country, state and county from the coordinates. Each can be switched off.</p></div>
+      <div><h3>Claude <em>optional</em></h3><p>“Deeper extraction” sends the paper to Claude with your own Anthropic API key, to read scanned pages, image-only tables and complex faunal lists. Its suggestions are marked ✦.</p></div>
+      <div><h3>Local model <em>experimental</em></h3><p>A free open model running on your own computer (via Ollama) double-checks uncertain fields, especially the site name, and must quote the sentence that supports its answer. Its suggestions are marked ◆. Nothing leaves your computer.</p></div>
+      <div><h3>Feedback</h3><p>Something wrong? The <b>Feedback</b> button opens a short form, pre-filled with a summary of your conversion (no data values). No account needed — it goes straight to the project team.</p></div>
+    </div>
+
+    <p class="intro-note">Your files are read in your browser and are not uploaded anywhere. Your work is kept in this browser until you choose <b>Start over</b>; use <b>Save project</b> to keep a copy. New here? <button type="button" class="linklike" id="intro-sample">Try the sample data</button> to see how it works.</p>
+  </section>
 
   <main class="layout">
     <aside class="col-left">
@@ -60,6 +88,18 @@
           <label class="field"><span>Model</span><select id="ai-model"></select></label>
           <button id="ai-run" type="button" class="primary wide">Read publications with Claude</button>
           <p class="status" id="ai-status" role="status"></p>
+        </details>
+      </section>
+
+      <section class="panel" id="local-panel">
+        <details id="local-details">
+          <summary><h2><span class="step alt">◆</span> Second opinion from a local model <em>experimental</em></h2></summary>
+          <p class="muted">Where the converter found several possible values (site name, coordinates, collection date, core name…), a free open-weight model running on your own computer can check which one the paper supports. It picks only among the values found, or from Neotoma’s list of depositional environments, and must quote the sentence that supports its choice; picks it can’t back up are ignored. Nothing leaves your computer.</p>
+          <p class="muted local-setup">Needs <a href="https://ollama.com/download" target="_blank" rel="noopener">Ollama</a> running with a model (e.g. <code>ollama pull qwen3:8b</code>, about 5 GB; 16 GB of memory is enough) and this site allowed: start it with <code>OLLAMA_ORIGINS=https://oqmcginn.github.io ollama serve</code>.</p>
+          <label class="field"><span>Model</span><select id="local-model"><option value="">Looking for Ollama…</option></select></label>
+          <button id="local-run" type="button" class="wide">Check uncertain fields</button>
+          <p class="status" id="local-status" role="status"></p>
+          <ul class="local-results" id="local-results"></ul>
         </details>
       </section>
 

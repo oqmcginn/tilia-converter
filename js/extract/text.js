@@ -533,7 +533,7 @@ export function extractFromPublication(pages, fileName, { title = '', site = '' 
     add('site.LongEast', chosen.lon, chosen.index, conf, chosen.raw);
   }
   if (coords.length > 1 || (coords.length && !chosen)) {
-    found.push({ path: 'site._altCoords', value: coords.slice(0, 12).map((x) => ({ lat: x.lat, lon: x.lon, raw: x.raw, page: pageAt(x.index) })), confidence: 0.3, source: fileName });
+    found.push({ path: 'site._altCoords', value: coords.slice(0, 12).map((x) => ({ lat: x.lat, lon: x.lon, raw: x.raw, page: pageAt(x.index), index: x.index })), confidence: 0.3, source: fileName });
   }
 
   const anchor = chosen?.index ?? (mentions[0] ?? null);

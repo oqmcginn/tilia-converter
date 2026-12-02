@@ -26,11 +26,14 @@
 import { readPdf } from '../js/io.js';
 import { ingestPublication, geocodeSite } from '../js/pipeline.js';
 import { emptyState, toRecord } from '../js/record.js';
+import { checkWithLocalModel } from '../js/local.js';
 
 const params = new URLSearchParams(location.search);
 const useCrossref = params.get('crossref') !== '0';
 // ?site=1 simulates the user choosing the site they are converting (the folder's site name)
 const pinSite = params.get('site') === '1';
+// ?llm=qwen3:8b asks a local Ollama model to check multi-candidate fields after the rules have run
+const llm = params.get('llm');
 
 // ---------- ground truth from a hand-made .tlx ----------
 function truthFrom(xmlText) {
@@ -91,6 +94,14 @@ async function evaluate(pair) {
   const pdf = await readPdf(new File([pdfBlob], pair.pdf.split('/').pop()));
   const state = emptyState();
   await ingestPublication(state, pdf.pages, 'pdf', { title: pdf.title, crossref: useCrossref, site: pinSite ? (pair.site || '').trim() : '' });
+  let llmOut = null, llmMs = 0;
+  if (llm) {
+    const before = { ...state.values };
+    const t0 = performance.now();
+    try { llmOut = await checkWithLocalModel(state, pdf.pages.map((pg) => pg.text).join('\n'), { model: llm }); } catch (e) { llmOut = [{ error: e.message }]; }
+    llmMs = performance.now() - t0;
+    llmOut.forEach((r) => { if (r.path) { const k = r.path === 'site.coords' ? 'site.LatNorth' : r.path; r.before = before[k]; r.after = state.values[k]; } });
+  }
   if (params.get('geocode') !== '0') { try { await geocodeSite(state); } catch { /* offline */ } }
   const rec = toRecord(state);
   const p = state.publications[0] || {};
@@ -99,7 +110,7 @@ async function evaluate(pair) {
     'pub.Title': p.ArticleTitle || '', 'pub.Year': p.Year || '', 'pub.DOI': p.DOI || '', 'pub.Journal': p.Journal || '',
     'pub.Authors': (p.authors || []).map((a) => a.FamilyName),
   };
-  const row = { name: pair.name, fields: {}, geo: null };
+  const row = { name: pair.name, fields: {}, geo: null, llm: llmOut, llmSeconds: Math.round(llmMs / 1000) };
   for (const k of Object.keys(truth)) {
     if (k === 'geochron') continue;
     const tv = truth[k], gv = got[k];
@@ -125,9 +136,13 @@ const status = document.getElementById('status');
 let manifest;
 try { manifest = await (await fetch(params.get('set') ? `_eval/manifest-${params.get('set')}.json` : '_eval/manifest.json')).json(); } catch { status.textContent = 'No manifest found.'; throw new Error('no manifest'); }
 const rows = [];
+// ?only=DEWEY|SIGNAT: just the cases whose name matches
+if (params.get('only')) manifest = manifest.filter((c) => new RegExp(params.get('only'), 'i').test(c.name));
 for (const [i, pair] of manifest.entries()) {
   status.textContent = `Evaluating ${i + 1}/${manifest.length}: ${pair.name}…`;
   try { rows.push(await evaluate(pair)); } catch (e) { rows.push({ name: pair.name, error: e.message, fields: {}, geo: null }); }
+  // ?save=NAME: write results so far to the local test server (survives a closed tab)
+  if (params.get('save')) fetch(`/__save/${params.get('save')}.json`, { method: 'POST', body: JSON.stringify({ params: location.search, done: i + 1, of: manifest.length, rows }) }).catch(() => {});
 }
 status.textContent = `Done: ${rows.length} studies${useCrossref ? '' : ' (CrossRef off)'}${pinSite ? ' (site pinned)' : ''}.`;
 
