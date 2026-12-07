@@ -598,6 +598,8 @@ export function extractFromPublication(pages, fileName, { title = '', site = '' 
 
   const types = guessDatasetType(text);
   if (types[0]) add('dataset.DatasetType', types[0].value, null, 0.5, `keyword “${types[0].value}” appears ${types[0].count}×`);
+  // all the kinds of data the paper discusses, so the user can be asked which one they're converting
+  if (types.length) found.push({ path: 'dataset._types', value: types.slice(0, 5).map((t) => ({ value: t.value, count: t.count })), confidence: 0, source: fileName });
   const fauna = types[0]?.value === 'vertebrate fauna';
   const archaeo = (text.match(/\b(archaeolog\w*|artifacts?|artefacts?|middens?|occupation|hearths?|lithics?|paleoindian|hunter-gatherers?|zooarchaeolog\w*|excavation units?|house floors?)\b/gi) || []).length >= 8;
 

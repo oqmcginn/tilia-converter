@@ -5,7 +5,7 @@ import { readSpreadsheet, readPdf, readText, fileKind, download } from './io.js'
 import { buildTilia, validate, pubType } from './tilia.js';
 import {
   emptyState, addCandidate, setValue, addContact, addPublication, addDates, applyTypeDefaults,
-  toRecord, FIELD_DEFS, ROLES, pickDataset, applyAgeModel, datesForCore,
+  toRecord, FIELD_DEFS, ROLES, pickDataset, applyAgeModel, datesForCore, pendingQuestions,
 } from './record.js';
 import { DATASET_TYPES, COLLECTION_TYPES, DEPOSITIONAL_ENVIRONMENTS } from './lookups.js';
 import { MODELS, extractWithClaude } from './ai.js';
@@ -435,8 +435,54 @@ function renderReview() {
   if (activeTab === 'dataset' && state.notes.length) {
     panel.append(h('h3', {}, 'Conversion notes'), h('ul', { class: 'notes' }, state.notes.map((n) => h('li', {}, n))));
   }
-  root.replaceChildren(panel);
+  const ask = renderQuestions();
+  root.replaceChildren(...(ask ? [ask, panel] : [panel]));
   if (activeTab === 'site') initMap();
+}
+
+// ---------- questions before the review ----------
+// The two choices the converter can't make reliably from a paper: which site, and which kind of data.
+function renderQuestions() {
+  const qs = pendingQuestions(state);
+  if (!qs.length) return null;
+  const done = (kind) => { state.confirmed = { ...(state.confirmed || {}), [kind]: true }; };
+  const box = h('section', { class: 'panel ask', 'aria-label': 'Questions before you review' });
+  for (const q of qs) {
+    if (q.kind === 'site') {
+      const cur = state.values['site.SiteName'];
+      const other = h('input', { type: 'text', placeholder: 'Another name…', 'aria-label': 'Another site name' });
+      const pick = (name) => {
+        if (!name) return;
+        done('site');
+        setValue(state, 'site.SiteName', name);
+        if (pubTexts.size) siteChosen(name); // re-reads coordinates, altitude and environment around this site
+        else { renderAll(); persist(); }
+      };
+      box.append(h('div', { class: 'ask-q' },
+        h('p', {}, h('b', {}, q.many ? 'Which site is this dataset from?' : 'Is this the right site?'), ' ',
+          h('span', { class: 'muted' }, q.many ? 'The paper names several places. The site sets the coordinates, environment and dates that follow.' : 'Confirm it or type the name the authors use.')),
+        h('div', { class: 'ask-opts' },
+          ...q.options.map((o) => h('button', { type: 'button', class: `chip ${o === cur ? 'sel' : ''}`, onclick: () => pick(o) }, o)),
+          h('form', { class: 'ask-other', onsubmit: (e) => { e.preventDefault(); pick(other.value.trim()); } }, other, h('button', { type: 'submit', class: 'small' }, 'Use')),
+          h('button', { type: 'button', class: 'ghost small', onclick: () => { done('site'); renderReview(); persist(); } }, 'Decide later'))));
+    } else {
+      const cur = state.values['dataset.DatasetType'];
+      const pick = (t) => {
+        done('type');
+        setValue(state, 'dataset.DatasetType', t);
+        pickDataset(state); applyAgeModel(state); applyTypeDefaults(state);
+        renderAll(); persist();
+        toast(`Dataset type set to ${t}`);
+      };
+      box.append(h('div', { class: 'ask-q' },
+        h('p', {}, h('b', {}, 'Which kind of data are you converting?'), ' ',
+          h('span', { class: 'muted' }, 'This paper covers several. Neotoma keeps each kind as its own dataset, so convert one at a time.')),
+        h('div', { class: 'ask-opts' },
+          ...q.options.map((o) => h('button', { type: 'button', class: `chip ${o === cur ? 'sel' : ''}`, onclick: () => pick(o) }, o)),
+          h('button', { type: 'button', class: 'ghost small', onclick: () => { done('type'); renderReview(); persist(); } }, 'Decide later'))));
+    }
+  }
+  return box;
 }
 
 function fieldGrid(section, only) {

@@ -277,3 +277,13 @@ dialog#feedback h2 { font-size: 17px; margin: 0 0 6px; }
   .intro-features > div { border-right: 0; border-bottom: 1px solid var(--border); }
   .intro-features > div:last-child { border-bottom: 0; }
 }
+
+/* ---------- questions before the review ---------- */
+.ask { border-color: var(--accent); background: var(--accent-soft); display: grid; gap: 14px; }
+.ask-q p { margin: 0 0 8px; font-size: 13.5px; }
+.ask-q .muted { margin: 0; }
+.ask-opts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.ask-opts .chip { font-size: 13px; padding: 4px 12px; color: var(--text); background: var(--surface); }
+.ask-opts .chip.sel { border-color: var(--accent); font-weight: 600; }
+.ask-other { display: inline-flex; gap: 6px; }
+.ask-other input { width: 180px; padding: 4px 8px; }

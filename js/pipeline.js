@@ -18,6 +18,13 @@ export async function ingestPublication(state, pages, fileName, { title = '', cr
     if (f.path === 'geochron') { addDates(state, f.value); n += f.value.length; continue; }
     if (f.path === 'contacts._emails') { state.emails = [...new Set([...(state.emails || []), ...f.value])]; continue; }
     if (f.path === 'site._altCoords') { state.altCoords = f.value; continue; }
+    if (f.path === 'dataset._types') {
+      // across several papers keep the highest mention score per type
+      const m = new Map((state.typeEvidence || []).map((t) => [t.value, t.count]));
+      for (const t of f.value) m.set(t.value, Math.max(m.get(t.value) || 0, t.count));
+      state.typeEvidence = [...m].map(([value, count]) => ({ value, count })).sort((a, b) => b.count - a.count);
+      continue;
+    }
     if (f.path.startsWith('publication.')) { pub[f.path.split('.')[1]] ||= f.value; continue; }
     addCandidate(state, f.path, { ...f, fromText: true });
     n++;

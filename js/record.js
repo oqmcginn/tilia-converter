@@ -282,6 +282,20 @@ export function applyAgeModel(state) {
   }
 }
 
+// Questions worth asking before the review: which site (when the paper names several places), and
+// which kind of data (when the paper covers several proxies). On 85 Neotoma papers the site name was
+// right only 20 times without help, and most dataset-type misses were multi-proxy papers.
+export function pendingQuestions(state) {
+  const qs = [];
+  const sites = (state.candidates['site.SiteName'] || []).map((c) => c.value);
+  if (!state.edited['site.SiteName'] && !state.confirmed?.site && sites.length) qs.push({ kind: 'site', options: sites.slice(0, 5), many: sites.length > 1 });
+  const ev = state.typeEvidence || [];
+  // a second kind of data with at least a quarter of the main one's mentions
+  const strong = ev.filter((t) => t.count >= Math.max(3, 0.25 * (ev[0]?.count || 0)));
+  if (!state.edited['dataset.DatasetType'] && !state.confirmed?.type && strong.length >= 2) qs.push({ kind: 'type', options: strong.map((t) => t.value).slice(0, 5) });
+  return qs;
+}
+
 export function contactFromString(s) { return splitName(s); }
 
 // A date table covering several cores ("core KH1A - Merja Kahla … core CN1 - Merja Zerga"): keep the

@@ -20,7 +20,7 @@ import { findCoordinates, findDates, findAltitude, findDOI, findGeography, findS
 import { analyzeWorkbook, toNumber, splitLabel, normalizeUnit, parseCoordValue } from '../js/extract/spreadsheet.js';
 import { parseRIS, parseBibTeX, splitName, formatCitation } from '../js/extract/bib.js';
 import { buildTilia, validate, makeCodes, dateToSerial } from '../js/tilia.js';
-import { findTaxon, emptyState, pickDataset, applyAgeModel, applyTypeDefaults, datesForCore, addCandidate } from '../js/record.js';
+import { findTaxon, emptyState, pickDataset, applyAgeModel, applyTypeDefaults, datesForCore, addCandidate, pendingQuestions } from '../js/record.js';
 import { parseMaterialSections, occurrencesToDataset, claudeFaunaToDataset } from '../js/extract/fauna.js';
 import { buildClaudeRequest } from '../js/ai.js';
 import { quoteFound, questionsFor, quoteNamesValue } from '../js/local.js';
@@ -194,6 +194,17 @@ test('Multi-core lagoon: core sentence gives the location in site; lagoon marsh 
   eq(findDepEnv(text, 'Moulay Bousselham Lagoon').value, 'Marsh');
   eq(findDepEnv('Surface sediments from the open lagoon were sampled.', 'Nador Lagoon').value, 'Coastal');
   eq(findDepEnv('core AMD0509-20 from the marine strait', 'Nastapoka Strait').value, 'Bay');
+});
+test('Questions before review: several sites, several proxies', () => {
+  const st = emptyState();
+  addCandidate(st, 'site.SiteName', { value: 'Lake Victoria', source: 'a', confidence: 0.6 });
+  addCandidate(st, 'site.SiteName', { value: 'Shirati Bay', source: 'a', confidence: 0.4 });
+  st.typeEvidence = [{ value: 'pollen', count: 120 }, { value: 'charcoal', count: 60 }, { value: 'diatom', count: 4 }];
+  eq(pendingQuestions(st).map((q) => [q.kind, q.options]), [['site', ['Lake Victoria', 'Shirati Bay']], ['type', ['pollen', 'charcoal']]]);
+  st.edited['site.SiteName'] = true; st.confirmed = { type: true };
+  eq(pendingQuestions(st), []);
+  const one = emptyState(); one.typeEvidence = [{ value: 'pollen', count: 120 }, { value: 'charcoal', count: 10 }];
+  eq(pendingQuestions(one), []);
 });
 test('Author qualifiers kept; Myricaceae is not Myrtaceae', () => {
   const st = emptyState();
