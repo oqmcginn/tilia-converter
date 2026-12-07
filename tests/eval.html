@@ -71,6 +71,34 @@ function truthFrom(xmlText) {
   };
 }
 
+// ---------- ground truth from a Neotoma record (tests/_eval/manifest-neotoma.json) ----------
+// download.json (site, collection unit, dataset) and publications.json, as saved from the Neotoma API
+function truthFromNeotoma(download, pubs) {
+  const s = download.data[0].site;
+  const cu = s.collectionunit || {};
+  const geo = JSON.parse(s.geography || '{}');
+  // area sites (polygons) have no single point to compare
+  const pt = geo.type === 'Point' ? geo.coordinates : null;
+  const gp = s.geopolitical || [];
+  const p = pubs.primary || {};
+  return {
+    'site.SiteName': s.sitename || '',
+    'site.LatNorth': pt ? String(pt[1]) : '',
+    'site.LongEast': pt ? String(pt[0]) : '',
+    'site.Altitude': s.altitude != null ? String(s.altitude) : '',
+    'site.Country': gp[0] || '', 'site.State': gp[1] || '', 'site.County': gp[2] || '',
+    'collectionUnit.CollectionType': cu.collunittype || '',
+    'collectionUnit.CollectionDevice': cu.collectiondevice || '',
+    'collectionUnit.CollectionDate': cu.colldate || '',
+    'collectionUnit.DepositionalEnvironment': cu.depositionalenvironment || '',
+    'collectionUnit.WaterDepth': cu.waterdepth != null ? String(cu.waterdepth) : '',
+    'dataset.DatasetType': cu.dataset?.datasettype || '',
+    'pub.Title': p.articletitle || '', 'pub.Year': p.year || '', 'pub.DOI': p.doi || '', 'pub.Journal': p.journal || '',
+    'pub.Authors': (p.author || []).sort((a, b) => a.order - b.order).map((a) => a.familyname),
+    geochron: [],
+  };
+}
+
 // ---------- comparison rules ----------
 const norm = (s) => String(s ?? '').replace(/[łŁ]/g, 'l').replace(/[øØ]/g, 'o').replace(/ß/g, 'ss').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 const num = (s) => parseFloat(String(s).replace(/,/g, ''));
@@ -89,8 +117,14 @@ const RULES = {
 const same = (k, a, b) => (RULES[k] || ((x, y) => norm(x) === norm(y)))(a, b);
 
 async function evaluate(pair) {
-  const [pdfBlob, tlx] = await Promise.all([fetch(pair.pdf).then((r) => r.blob()), fetch(pair.tlx).then((r) => r.text())]);
-  const truth = truthFrom(tlx);
+  let truth, pdfBlob;
+  if (pair.neotoma) {
+    const [blob, dl, pubs] = await Promise.all([fetch(pair.pdf).then((r) => r.blob()), fetch(pair.neotoma + 'download.json').then((r) => r.json()), fetch(pair.neotoma + 'publications.json').then((r) => r.json())]);
+    pdfBlob = blob; truth = truthFromNeotoma(dl, pubs);
+  } else {
+    const [blob, tlx] = await Promise.all([fetch(pair.pdf).then((r) => r.blob()), fetch(pair.tlx).then((r) => r.text())]);
+    pdfBlob = blob; truth = truthFrom(tlx);
+  }
   const pdf = await readPdf(new File([pdfBlob], pair.pdf.split('/').pop()));
   const state = emptyState();
   await ingestPublication(state, pdf.pages, 'pdf', { title: pdf.title, crossref: useCrossref, site: pinSite ? (pair.site || '').trim() : '' });

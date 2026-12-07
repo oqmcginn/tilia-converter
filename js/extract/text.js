@@ -161,6 +161,8 @@ export function findSiteNames(rawText, title = '') {
       let n = m[1].trim().replace(/’/g, "'");
       for (let k = 0; k < 3 && STOP_LEAD.test(n); k++) n = n.replace(STOP_LEAD, '').trim();
       if (!n || onlyFeature.test(n) || n.split(' ').length > 5) continue;
+      // phrases, not names: "of Upper Holocene Mire", "Lake Sediments", "Lake Levels" (Neotoma test set)
+      if (/^[a-z]/.test(n) || /^(?:Lake|Lago|Lac|Laguna)\s+(?:Sediments?|Levels?|Records?|Cores?|Deposits?|Basins?|Systems?|Districts?|Region|Area|Water|Shores?|Margins?|Beds?|Phase|Stage)$/i.test(n)) continue;
       const e = counts.get(n) || { value: n, count: 0, index: Math.max(0, String(rawText).indexOf(n.split(' ')[0])) };
       e.count += 1;
       counts.set(n, e);
@@ -229,7 +231,10 @@ export function guessDatasetType(text) {
   // pollen is weighted up: fire-history papers mention charcoal constantly, but the
   // spreadsheet being converted is usually the pollen data
   // weights tuned on 69 hand-converted examples (pollen ×2 is best overall)
-  const scores = DATASET_KEYWORDS.map(([type, re]) => ({ value: type, count: (text.match(re) || []).length * (type === 'pollen' ? 2 : 1) }))
+  // The title and abstract say what the paper is about: mentions there count 5× (on 29 Neotoma
+  // papers, charcoal/macrofossil/diatom studies were otherwise called "pollen")
+  const head = String(text).slice(0, 2500);
+  const scores = DATASET_KEYWORDS.map(([type, re]) => ({ value: type, count: ((text.match(re) || []).length + 4 * (head.match(re) || []).length) * (type === 'pollen' ? 2 : 1) }))
     .filter((s) => s.count > 0).sort((a, b) => b.count - a.count);
   // isotope studies of fossil bones are faunal datasets in the lab's files
   const fauna = scores.find((s) => s.value === 'vertebrate fauna');
@@ -278,11 +283,25 @@ export function findDepEnv(text, siteName, { fauna = false, archaeo = false } = 
   near = near || text.slice(0, 15000);
   const origin = [
     // an explicit kettle is "Kettle Lake" (Round Lake, Kimble Pond); other glacial lakes "Glacial Origin Lake"
-    ['Kettle Lake', /\bkettle\b/i], ['Cirque Lake', /\bcirque\b/i], ['Landslide Origin Lake', /landslide|slump/i], ['Glacial Origin Lake', /\bglacial(?:ly)? (?:formed|origin|lake|carved|scoured)|moraine[- ]dammed/i],
+    ['Kettle Lake', /\bkettle\b/i], ['Cirque Lake', /\bcirque\b/i], ['Landslide Origin Lake', /landslide|slump/i],
+    // Neotoma's lake-origin terms (85-paper Neotoma test set: lava-dammed ×6, moraine-dammed ×2, glacial ×8)
+    ['Lava Flow Dammed Lake', /lava[- ](?:flow[- ])?dam|dammed by (?:a |the )?(?:basalt\w* )?lava|lava flows?\b[^.]{0,60}\bdamm/i],
+    ['Moraine Dammed Lake', /moraine[- ]dammed|dammed by (?:a |the )?(?:\w+ )?moraine/i],
+    ['Glacial Origin Lake', /\bglacial(?:ly)? (?:formed|origin|lake|carved|scoured|eroded|over-?deepened|trough)|\bof glacial origin|(?:formed|created|carved|excavated|scoured|eroded) by (?:the )?glacia/i],
   ];
+  // across the whole paper "glacial lake" may be an ancient lake (Lake Agassiz), so only basin-forming wording
+  const originAnywhere = [origin[3], origin[4], ['Glacial Origin Lake', /\bglacial(?:ly)? (?:formed|origin|lake basin|carved|scoured|eroded|over-?deepened|trough)|\bof glacial origin|(?:formed|created|carved|excavated|scoured|eroded) by (?:the )?glacia/i]];
+  // the whole paper's description of the basin counts too: the site name (and so "near") may be wrong
+  const head = text.slice(0, 25000);
   const isLake = /\b(lake|lakes|lac|lago|lagoa|laguna|loch|lough|pond|tarn|mere|cocha|see)\b/i.test(site);
   const idx = site ? text.indexOf(site) : 0;
   if (/\b(marsh)\b/i.test(site)) return { value: 'Marsh', index: idx };
+  // zooarchaeological sites are "Archaeological" in Neotoma whatever the (often wrongly guessed) site
+  // name looks like ("Lake Eski Acıgöl" for Çatalhöyük)
+  if (fauna && archaeo && !/\b(cave|cavern|cueva|gruta|rock ?shelter|abrigo|alero|grotta|riparo)\b/i.test(site)) return { value: 'Archaeological', index: idx };
+  // stated bog types (Dutch raised-bog sites): Neotoma's specific terms
+  if (!isLake && /\b(?:raised|ombrotrophic) (?:bog|peat|mire)/i.test(head)) return { value: 'Raised Bog', index: idx };
+  if (!isLake && /\bblanket (?:bog|peat|mire)/i.test(head)) return { value: 'Blanket Bog', index: idx };
   // spring-fed sites are "Spring" in hand-made files (Billy Slope Meadow: "a spring-fed wet meadow")
   if (/\b(spring|springs|cienega|ciénaga|seep)\b/i.test(site) || (site && /spring[- ]fed/i.test(near))) return { value: 'Spring', index: idx };
   if (/\b(bog|fen|mire|moss|peatland|wetland|swamp|muskeg|meadow)\b/i.test(site)) return { value: 'Palustrine', index: idx };
@@ -302,6 +321,7 @@ export function findDepEnv(text, siteName, { fauna = false, archaeo = false } = 
   if (fauna && !isLake) return { value: archaeo ? 'Archaeological' : 'Terrestrial', index: idx };
   if (isLake || /\blake\b/i.test(near)) {
     for (const [env, re] of origin) if (re.test(near)) return { value: env, index: idx };
+    for (const [env, re] of originAnywhere) if (re.test(head)) return { value: env, index: idx };
     return { value: 'Natural Lake', index: idx };
   }
   if (/\b(peat|peatland|bog|fen|mire|palsa|monolith)\b/i.test(near)) return { value: 'Palustrine', index: idx };

@@ -17,7 +17,8 @@ export const DATASET_KEYWORDS = [
   ['chironomid', /chironomid/gi],
   ['charcoal', /\bcharcoal\b/gi],
   ['testate amoebae', /testate/gi],
-  ['vertebrate fauna', /\b(vertebrates?|NISP|MNI|faunal?|mammals?|mammalian|megafauna\w*|zooarchaeolog\w*|rodents?|mammoths?|mastodons?|ground sloths?|bison|specimens?)\b/gi],
+  // zooarchaeology too: bones, domestic animals, butchery (Neotoma test set: Çatalhöyük, Himera, Ephesus…)
+  ['vertebrate fauna', /\b(vertebrates?|NISP|MNI|faunal?|mammals?|mammalian|megafauna\w*|zooarchaeolog\w*|archaeozoolog\w*|rodents?|mammoths?|mastodons?|ground sloths?|bison|specimens?|bones?|skeletal|cattle|sheep|goats?|caprines?|ovicaprines?|pigs?|suids?|equids?|cervids?|deer|butcher\w*|cut ?marks?|herding|livestock|hunted|domestic animals?)\b/gi],
   ['geochemistry', /\b(geochemi\w*|isotop\w*|δ1[38][OC]|d1[38]O|C:N|elemental|mercury|phosphorus|calcium|nitrogen|organic carbon)\b/gi],
   ['loss-on-ignition', /loss[- ]on[- ]ignition|\bLOI\b/g],
   ['X-ray fluorescence (XRF)', /\bXRF\b|x-ray fluorescence/gi],
@@ -33,6 +34,7 @@ export const DEPOSITIONAL_ENVIRONMENTS = [
   'Natural Lake', 'Glacial Origin Lake', 'Cirque Lake', 'Landslide Origin Lake', 'Palustrine', 'Marsh', 'Floodplain',
   'Terrestrial', 'Marine', 'Spring', 'Stream Deposited Cave Sediment', 'Cave', 'Kettle Lake', 'Pond', 'Bog', 'Fen', 'Mire', 'Swamp', 'Cave', 'Rockshelter', 'Fluvial',
   'Alluvial', 'Estuarine', 'Coastal', 'Lacustrine', 'Spring', 'Midden', 'Archaeological',
+  'Lava Flow Dammed Lake', 'Moraine Dammed Lake', 'Raised Bog', 'Blanket Bog',
 ];
 
 // phrase → depositional environment (first match in priority order)
