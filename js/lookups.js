@@ -91,6 +91,8 @@ const UPHE = 'Poaceae Gramineae Artemisia Ambrosia Asteraceae Compositae Chenopo
 const VACR = 'Lycopodium Selaginella Huperzia Diphasiastrum Osmunda Pteridium Polypodiaceae Polypodium Monolete Trilete Dryopteris Equisetum Botrychium Isoetes Sphagnum Filicales Pteridophyta Ceratopteris Pteris Ophioglossum Lygodium Cyathea Asplenium Blechnum Acrostichum Marattia Gleichenia Thelypteris Microlepia Davallia Hymenophyllum Grammitis Psilotum Anemia Schizaea Dicranopteris Cyatheaceae Monoletes Triletes Cryptogramma'.split(' ');
 // hornworts and liverworts
 const UPBR = 'Anthoceros Riccia Bryophyta Marchantia'.split(' ');
+// fungal spores (non-pollen palynomorphs)
+const FUNG = 'Glomus Sordaria Sporormiella Podospora Cercophora Coniochaeta Delitschia Gelasinospora Chaetomium Fungal Fungi'.split(' ');
 const AQVP = 'Typha Sparganium Nuphar Nymphaea Potamogeton Myriophyllum Menyanthes Brasenia Sagittaria Alisma Utricularia Hippuris Callitriche Lythrum Ruppia'.split(' ');
 
 export function guessPollenGroup(name) {
@@ -101,6 +103,7 @@ export function guessPollenGroup(name) {
   const hit = (list) => list.some((t) => t.toLowerCase() === first.toLowerCase());
   if (hit(AQVP)) return 'AQVP';
   if (hit(UPBR)) return 'UPBR';
+  if (hit(FUNG)) return 'FUNG';
   if (hit(VACR)) return 'VACR';
   if (hit(TRSH)) return 'TRSH';
   if (hit(UPHE)) return 'UPHE';

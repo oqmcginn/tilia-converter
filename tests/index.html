@@ -206,6 +206,18 @@ test('Questions before review: several sites, several proxies', () => {
   const one = emptyState(); one.typeEvidence = [{ value: 'pollen', count: 120 }, { value: 'charcoal', count: 10 }];
   eq(pendingQuestions(one), []);
 });
+test('Named samples: subtotal rows left out; per-sample sheet merged by name', () => {
+  const r = analyzeWorkbook([
+    { name: 'data', rows: [['', '2004 Hyena', '2001 Guano 1', '2001 Guano 2'], ['Acacia,', 66, 17, 29], ['Ziziphus,', '', 4, 2], ['AP,', 66, 21, 31],
+      ['Poaceae,', 10, 5, 3], ['Clump Poaceae,', 1, 2, ''], ['Clump Acacia,', 3, '', 1], ['All clumps,', 4, 2, 1], ['Glomus,', 2, 1, 0]] },
+    { name: 'metadata', rows: [['', '', 'sampler', 'Volume', 'Tablet Lyco', 'Lyco counted'], ['Zerga hyaena coprolith', '2004 Hyena', 'SL', '35 ml', '', ''],
+      ['Zerga Guano 1', '2001 Guano 1', 'PL', '', 1, 120], ['Zerga Guano 2', '2001 Guano 2', '', '', 1, 98]] },
+  ], 'f');
+  eq(r.datasets.length, 1);
+  const v = r.datasets[0].variables;
+  eq(v.filter((x) => !x.include).map((x) => x.name), ['AP', 'All clumps']);
+  eq(v.slice(0, 3).map((x) => [x.name, x.values]), [['Sample quantity', [35, null, null]], ['Lycopodium tablets', [null, 1, 1]], ['Lycopodium spike', [null, 120, 98]]]);
+});
 test('Author qualifiers kept; Myricaceae is not Myrtaceae', () => {
   const st = emptyState();
   st.values['dataset.DatasetType'] = 'pollen';

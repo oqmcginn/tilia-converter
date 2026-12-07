@@ -81,6 +81,9 @@ export function toNumber(v) {
 function cellValue(v) {
   const n = toNumber(v);
   if (n != null) return { value: n };
+  // a quantity written with its unit ("35 ml", "2 cc")
+  const q = typeof v === 'string' && v.trim().match(/^(\d+(?:\.\d+)?)\s*(ml|cc|cm3|cm³|cm\^3|g)$/i);
+  if (q) return { value: parseFloat(q[1]) };
   if (isBlank(v) || /^(-|–|—|nd|n\/?a|na|\.)$/i.test(String(v).trim())) return { value: null };
   if (/^(x|\+|p|present|pres\.?|yes|y)$/i.test(String(v).trim())) return { value: 1, presence: true };
   return { value: null, text: String(v).trim() };
@@ -138,7 +141,9 @@ function findHeaderRow(rows) {
     // a row of steadily increasing numbers after a text corner is the depth row of a Tilia/EPD layout
     const nums = row.slice(1).map(toNumber).filter((n) => n != null);
     const rising = i < 3 && toNumber(row[0]) == null && nums.length >= 3 && nums.length >= 0.8 * (filled.length - 1) && nums.every((n, k) => k === 0 || n > nums[k - 1]);
-    const score = filled.length * (rising ? 2 : 0.5 + textShare) * (0.3 + numericShare(below));
+    let score = filled.length * (rising ? 2 : 0.5 + textShare) * (0.3 + numericShare(below));
+    // lab headings ("Volume", "Tablet Lyco", "Lyco counted") mark the heading row of a short per-sample sheet
+    if (row.filter((c) => LAB_ROWS.some(([re]) => re.test(labelOf(c)))).length >= 2) score *= 3;
     if (score > best.score) best = { idx: i, score };
   }
   return best.idx;
@@ -287,6 +292,8 @@ function parseSamplesAsRows(rows, h, sheetName, notes) {
     if (roles.thick != null && toNumber(row[roles.thick]) != null) s.thickness = toNumber(row[roles.thick]) * depthScale(roles.thick);
     if (roles.age != null && toNumber(row[roles.age]) != null) s.age = ageCE ? Math.round((1950 - toNumber(row[roles.age])) * 10) / 10 : toNumber(row[roles.age]) * ageScale;
     if (roles.sample != null) s.name = labelOf(row[roles.sample]);
+    // every text cell, so a per-sample sheet can be matched to the counts by name ("2001 Guano 1")
+    s.labels = row.map(labelOf).filter((x) => x && toNumber(x) == null);
     if (roles.analyst != null) s.analyst = labelOf(row[roles.analyst]);
     if (s.depth == null && !s.name) s.name = String(r + 1);
     if (s.depth != null) s.depth = Math.round(s.depth * 1e4) / 1e4;
@@ -403,6 +410,22 @@ function parseVariablesAsRows(rows, h, sheetName, notes) {
     });
   }
   samples.forEach((s, j) => { if (s.depth == null && !s.name) s.name = String(j + 1); });
+  // subtotal rows ("AP", "NAP", "Human indicators", "All clumps"): each sample equals the sum of a run
+  // of rows directly above it (since the previous subtotal at most). They are derived, not taxa.
+  let blockStart = 0;
+  const sumOf = (rows, j) => rows.reduce((a, b) => a + (b.values[j] || 0), 0);
+  variables.forEach((v, i) => {
+    // at least two samples with counts, so a coincidence in one sample doesn't count
+    if (i - blockStart < 2 || v.values.filter((x) => x).length < 2) return;
+    for (let k = i - 2; k >= blockStart; k--) {
+      const block = variables.slice(k, i).filter((b) => b.include !== false);
+      if (block.length < 2 || !v.values.every((x, j) => Math.abs((x || 0) - sumOf(block, j)) < 0.5)) continue;
+      Object.assign(v, { include: false, excludeReason: `subtotal of the ${block.length} rows above` });
+      notes.push(`${sheetName}: “${v.name}” is the sum of the ${block.length} rows above it — left out as a subtotal.`);
+      blockStart = i + 1;
+      return;
+    }
+  });
   // a sample that is −1 in every row was not counted (barren): drop it rather than write negative counts
   const barren = samples.map((_, j) => j).filter((j) => variables.some((v) => v.values[j] === -1) && variables.every((v) => v.values[j] == null || v.values[j] === -1));
   if (barren.length) {
@@ -452,6 +475,8 @@ function chooseLayout(rows, h) {
   // (the numbers must start right after the corner, not in a side table further along the row)
   const leadNumeric = header.slice(1, 4).every((l) => l && toNumber(l) != null);
   if (leadNumeric && headerNumeric > 0.8 && afterFirst.length >= 3 && firstColText > 0.8) return 'variables-as-rows';
+  // column headings like "Volume", "Tablet Lyco", "Lyco counted": a per-sample lab sheet, one row per sample
+  if (header.filter((l) => LAB_ROWS.some(([re]) => re.test(l))).length >= 2) return 'samples-as-rows';
   if (header.some((l) => RE.depth.test(l) || RE.top.test(l) || (RE.age.test(l) && !RE.varHeader.test(l)))) return 'samples-as-rows';
   if (RE.varHeader.test(header[0]) || headerNumeric > 0.6 || (firstColText > 0.8 && body.length > header.length)) return 'variables-as-rows';
   return 'samples-as-rows';
@@ -594,7 +619,7 @@ export function analyzeWorkbook(sheets, fileName) {
 // table as Neotoma laboratory rows, matched by depth, as in validated files (Sample quantity, Lycopodium spike).
 const LAB_ROWS = [
   [/^(sample\s*)?vol(ume)?\b/i, { name: 'Sample quantity', code: 'samp.quant', element: 'volume', units: 'cm^3', group: 'LABO' }],
-  [/lyc\w*\s*(tab|tablets?)/i, { name: 'Lycopodium tablets', code: 'Lyc.tab', element: 'quantity added', units: 'number', group: 'LABO' }],
+  [/lyc\w*\s*(tab|tablets?)|tablets?\s*lyc/i, { name: 'Lycopodium tablets', code: 'Lyc.tab', element: 'quantity added', units: 'number', group: 'LABO' }],
   [/lyc\w*\s*(added|spike|spores? added)|^(exotic|spike)s?\s*added/i, { name: 'Lycopodium spike', code: 'Lyc.spik', element: 'quantity added', units: 'number', group: 'LABO' }],
   [/lyc\w*\s*count|^(exotic|spike)s?\s*counted/i, { name: 'Lycopodium spike', code: 'Lyc.spik', element: 'counted', units: 'number', group: 'LABO' }],
 ];
@@ -604,16 +629,20 @@ function mergeSampleSheets(result) {
     const hits = lab.variables.map((v) => [v, LAB_ROWS.find(([re]) => re.test(v.rawLabel || v.name))?.[1]]).filter(([, m]) => m);
     // only a sheet that is mostly lab bookkeeping (not a full data sheet that also has a volume column)
     const measured = lab.variables.filter((v) => v.include).length;
-    if (!hits.length || hits.length < 0.5 * measured || !lab.samples.some((s) => s.depth != null)) continue;
+    if (!hits.length || hits.length < 0.5 * measured) continue;
     const isLab = (d) => d.variables.filter((v) => LAB_ROWS.some(([re]) => re.test(v.rawLabel || v.name))).length >= 0.5 * d.variables.filter((v) => v.include).length;
+    // match a sample by depth, or by name when the samples have none (guano, middens: "2001 Guano 1")
+    const key = (x) => String(x || '').toLowerCase().replace(/\s+/g, ' ').trim();
+    const same = (s, x) => (s.depth != null ? x.depth === s.depth : !!s.name && (x.labels || [x.name]).some((l) => key(l) === key(s.name)));
     const target = ds.filter((d) => d !== lab && !isLab(d) && d.variables.length >= 2)
-      .map((d) => ({ d, n: d.samples.filter((s) => lab.samples.some((x) => x.depth === s.depth)).length }))
+      .map((d) => ({ d, n: d.samples.filter((s) => lab.samples.some((x) => same(s, x))).length }))
       .sort((a, b) => b.n - a.n)[0];
     if (!target || target.n < 0.8 * target.d.samples.length) continue;
-    const at = (v) => target.d.samples.map((s) => { const j = lab.samples.findIndex((x) => x.depth === s.depth); return j >= 0 ? v.values[j] : null; });
+    const byDepth = target.d.samples.some((s) => s.depth != null);
+    const at = (v) => target.d.samples.map((s) => { const j = lab.samples.findIndex((x) => same(s, x)); return j >= 0 ? v.values[j] : null; });
     target.d.variables.unshift(...hits.map(([v, m]) => ({ ...m, rawLabel: v.rawLabel || v.name, values: at(v), unitHint: m.units, include: true, presence: false, _autoCode: true })));
     ds.splice(ds.indexOf(lab), 1);
-    result.notes.push(`${lab.sheet}: ${hits.map(([v]) => `“${v.rawLabel || v.name}”`).join(', ')} added to ${target.d.sheet} as laboratory rows (matched by depth).`);
+    result.notes.push(`${lab.sheet}: ${hits.map(([v]) => `“${v.rawLabel || v.name}”`).join(', ')} added to ${target.d.sheet} as laboratory rows (matched by ${byDepth ? 'depth' : 'sample name'}).`);
     const sh = result.sheets.find((x) => lab.sheet.startsWith(x.name));
     if (sh) { sh.kind = 'merged'; sh.detail = `sample volumes / spike counts added to ${target.d.sheet}`; }
   }
