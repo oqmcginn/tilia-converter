@@ -16,7 +16,7 @@
 <p id="summary">Running…</p>
 <ol id="out"></ol>
 <script type="module">
-import { findCoordinates, findDates, findAltitude, findDOI, findGeography, findSiteNames, extractFromPublication, findCollectionDate } from '../js/extract/text.js';
+import { findCoordinates, findDates, findAltitude, findDOI, findGeography, findSiteNames, extractFromPublication, findCollectionDate, findCoreDetails, findDepEnv } from '../js/extract/text.js';
 import { analyzeWorkbook, toNumber, splitLabel, normalizeUnit, parseCoordValue } from '../js/extract/spreadsheet.js';
 import { parseRIS, parseBibTeX, splitName, formatCitation } from '../js/extract/bib.js';
 import { buildTilia, validate, makeCodes, dateToSerial } from '../js/tilia.js';
@@ -184,6 +184,16 @@ test('Local model: quotes must be in the paper; only uncertain fields are asked'
   addCandidate(st, 'site.Altitude', { value: 5, source: 'a', confidence: 0.5 });
   st.edited['collectionUnit.DepositionalEnvironment'] = true;
   eq(questionsFor(st).map((q) => q.path), ['site.SiteName', 'collectionUnit.CollectionDate']);
+});
+test('Multi-core lagoon: core sentence gives the location in site; lagoon marsh is "Marsh"', () => {
+  const text = 'Three cores were taken in May 2007. Core MYB KH1A (for short KH1A) is 300 cm long and was taken in the low marsh of Merja Kahla (34 ◦ 52 ′ 15.9 ’’ N; 6 ◦ 15 ′ 24.66 ’’ W), at 0.53 m amsl. Core MYB CN1 (for short CN1) is 350 cm long and was taken in the high marsh of Merja Zerga, near the northern end of the Nador Canal.';
+  const a = findCoreDetails(text, 'MYBKH1A', 'Moulay Bousselham Lagoon');
+  eq([a.name, a.location], ['MYB KH1A', 'Merja Kahla']);
+  eq(findCoreDetails(text, 'MYBCN1', 'Moulay Bousselham Lagoon').location, 'Merja Zerga');
+  eq(findCoreDetails(text, 'XYZ99', 'Moulay Bousselham Lagoon'), null);
+  eq(findDepEnv(text, 'Moulay Bousselham Lagoon').value, 'Marsh');
+  eq(findDepEnv('Surface sediments from the open lagoon were sampled.', 'Nador Lagoon').value, 'Coastal');
+  eq(findDepEnv('core AMD0509-20 from the marine strait', 'Nastapoka Strait').value, 'Bay');
 });
 test('Author qualifiers kept; Myricaceae is not Myrtaceae', () => {
   const st = emptyState();

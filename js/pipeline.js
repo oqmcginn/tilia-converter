@@ -2,7 +2,7 @@
 // text heuristics → candidates, CrossRef enrichment, publication + contacts,
 // and paper-wide ORCID evidence.
 
-import { extractFromPublication } from './extract/text.js';
+import { extractFromPublication, findCoreDetails } from './extract/text.js';
 import { crossrefLookup, crossrefSearchTitle } from './extract/bib.js';
 import { addCandidate, addPublication, addDates } from './record.js';
 import { findOrcidsInText, findAffiliations } from './orcid.js';
@@ -136,4 +136,21 @@ export function reanchorSite(state, site, publications) {
     const list = state.candidates[path] || [];
     if (!state.edited[path] && list.length) state.values[path] = list[0].value;
   }
+}
+
+// When the collection unit's core name (often from the spreadsheet) appears in a paper, take that
+// core's own details: the paper's spelling of the name and the part of the site it was taken from.
+export function anchorCore(state, publications) {
+  const core = state.values['collectionUnit.CollectionName'];
+  if (!core || state.edited['collectionUnit.Location']) return null;
+  for (const { pages, fileName } of publications) {
+    const text = pages.map((p) => p.text).join('\n');
+    const d = findCoreDetails(text, core, state.values['site.SiteName']);
+    if (!d) continue;
+    const source = `${fileName} · core ${d.name}`;
+    if (d.name !== core && !state.edited['collectionUnit.CollectionName']) addCandidate(state, 'collectionUnit.CollectionName', { value: d.name, source, confidence: 0.92, snippet: d.raw });
+    if (d.location) addCandidate(state, 'collectionUnit.Location', { value: d.location, source, confidence: 0.8, snippet: d.raw });
+    return d;
+  }
+  return null;
 }

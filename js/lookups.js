@@ -32,7 +32,7 @@ export const COLLECTION_TYPES = ['Core', 'Composite', 'Section', 'Excavation', '
 export const DEPOSITIONAL_ENVIRONMENTS = [
   'Natural Lake', 'Glacial Origin Lake', 'Cirque Lake', 'Landslide Origin Lake', 'Palustrine', 'Marsh', 'Floodplain',
   'Terrestrial', 'Marine', 'Spring', 'Stream Deposited Cave Sediment', 'Cave', 'Kettle Lake', 'Pond', 'Bog', 'Fen', 'Mire', 'Swamp', 'Cave', 'Rockshelter', 'Fluvial',
-  'Alluvial', 'Estuarine', 'Lacustrine', 'Spring', 'Midden', 'Archaeological',
+  'Alluvial', 'Estuarine', 'Coastal', 'Lacustrine', 'Spring', 'Midden', 'Archaeological',
 ];
 
 // phrase → depositional environment (first match in priority order)

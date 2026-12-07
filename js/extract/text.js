@@ -289,6 +289,11 @@ export function findDepEnv(text, siteName, { fauna = false, archaeo = false } = 
   if (/\bsinkhole|cenote\b/i.test(site)) return { value: 'Sinkhole', index: idx };
   // marine cores from straits, bays and sounds are "Bay" in hand-made files (Nastapoka Strait)
   if (/\b(strait|bay|sound|inlet|fjord|fiord)\b/i.test(site)) return { value: 'Bay', index: idx };
+  // coastal lagoons: cores from its salt marshes are "Marsh", otherwise "Coastal" (as in Neotoma's
+  // salt-marsh records; Sarah, Dec 2026). Not "Marine" (open sea) or a lake.
+  if (/\b(lagoon|lagune|lagunas?\s+costeras?|merja|sebkha|sabkha)\b/i.test(site)) {
+    return { value: /\b(salt|tidal|low|high|coastal|lagoon)\s+marsh(es)?\b|\bsaltmarsh\b/i.test(text) ? 'Marsh' : 'Coastal', index: idx };
+  }
   if (/\b(rock ?shelter|abrigo|alero)\b/i.test(site)) return { value: archaeo ? 'Archaeological Rock Shelter' : 'Rockshelter', index: idx };
   // Neotoma cave sub-environments: "Stream Deposited Cave Sediment" only when the paper is about
   // an active stream system (Bender's Cave mentions "stream" 27 times); otherwise "Cave"
@@ -303,6 +308,29 @@ export function findDepEnv(text, siteName, { fauna = false, archaeo = false } = 
   if (/floodplain|alluvi/i.test(near)) return { value: 'Floodplain', index: idx };
   if (/\b(marine|continental shelf|estuary|ocean|gulf)\b/i.test(near)) return { value: 'Marine', index: idx };
   return null;
+}
+
+// A named core in a multi-core paper: "Core MYB KH1A (for short KH1A) is 300 cm long and was taken
+// in the low marsh of Merja Kahla (…)". Finds the core's own mention (allowing the spreadsheet's
+// "MYBKH1A" to match the paper's "MYB KH1A") and the named part of the site it comes from, which
+// belongs in the collection unit's "Location in site" (Sarah, Dec 2026: the site is the lagoon).
+export function findCoreDetails(text, coreName, siteName = '') {
+  const key = String(coreName || '').replace(/[^A-Za-z0-9]/g, '');
+  if (key.length < 3) return null;
+  // the key is letters and digits only, so no escaping is needed; spaces or hyphens may separate them
+  const re = new RegExp(`\\b${key.split('').join('[\\s-]?')}\\b`);
+  const m = text.match(re);
+  if (!m) return null;
+  const span = text.slice(m.index, m.index + 320).replace(/\s+/g, ' ');
+  const out = { name: m[0].replace(/\s+/g, ' '), index: m.index, raw: span.slice(0, 200) };
+  // "taken in the low marsh of Merja Kahla", "collected at the northern end of Lake X", "from Basin B"
+  const loc = span.match(/\b(?:taken|collected|cored|retrieved|recovered|obtained|located|situated)\b[^.;(]{0,40}?\b(?:in|of|at|from)\s+(?:the\s+)?(?:[a-z]+\s+){0,4}?(?:of\s+)?((?:[A-Z][\p{L}'’-]+)(?:\s+(?:de|del|la|el|du|des)?\s*[A-Z][\p{L}'’-]+){0,3})/u);
+  if (loc) {
+    const name = loc[1].trim();
+    const site = String(siteName).toLowerCase();
+    if (name.toLowerCase() !== site && !site.includes(name.toLowerCase()) && !re.test(name)) out.location = name;
+  }
+  return out;
 }
 
 // "In summer 2014 a core was taken", "obtained in August, 2008", "In May 2005, a … core was obtained".

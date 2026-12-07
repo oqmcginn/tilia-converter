@@ -1,5 +1,5 @@
 import { analyzeWorkbook, normalizeUnit, parseCoordValue } from './extract/spreadsheet.js';
-import { ingestPublication, geocodeSite, reanchorSite } from './pipeline.js';
+import { ingestPublication, geocodeSite, reanchorSite, anchorCore } from './pipeline.js';
 import { crossrefLookup, parseRIS, parseBibTeX, splitName, formatCitation } from './extract/bib.js';
 import { readSpreadsheet, readPdf, readText, fileKind, download } from './io.js';
 import { buildTilia, validate, pubType } from './tilia.js';
@@ -212,6 +212,7 @@ function suggestDerived() {
 
 function finishIngest() {
   suggestDerived();
+  anchorCore(state, [...pubTexts.values()]);
   pickDataset(state);
   applyAgeModel(state);
   applyTypeDefaults(state);
