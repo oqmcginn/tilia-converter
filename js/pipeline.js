@@ -3,7 +3,7 @@
 // and paper-wide ORCID evidence.
 
 import { extractFromPublication, findCoreDetails } from './extract/text.js';
-import { crossrefLookup, crossrefSearchTitle } from './extract/bib.js';
+import { crossrefLookup, crossrefSearchTitle, titleSimilarity } from './extract/bib.js';
 import { addCandidate, addPublication, addDates } from './record.js';
 import { findOrcidsInText, findAffiliations } from './orcid.js';
 import { parseMaterialSections, occurrencesToDataset } from './extract/fauna.js';
@@ -38,8 +38,18 @@ export async function ingestPublication(state, pages, fileName, { title = '', cr
   }
   if (pub.DOI && crossref) {
     try {
-      Object.assign(pub, await crossrefLookup(pub.DOI));
-      notes.push('CrossRef ✓');
+      const hit = await crossrefLookup(pub.DOI);
+      // an accepted manuscript may print no DOI of its own, so the first one found is a cited
+      // paper's (Issyk-Kul postprint → a 2012 GRL paper): keep it only if the titles agree
+      // (a DOI printed on the first two pages is the paper's own, whatever its PDF title says)
+      const front = pages.slice(0, 2).map((p) => p.text).join('\n').toLowerCase();
+      if (!front.includes(pub.DOI.toLowerCase()) && title && hit.ArticleTitle && titleSimilarity(title, hit.ArticleTitle) < 0.5) {
+        notes.push(`DOI ${pub.DOI} belongs to another paper (${hit.ArticleTitle.slice(0, 60)}…); ignored`);
+        delete pub.DOI;
+      } else {
+        Object.assign(pub, hit);
+        notes.push('CrossRef ✓');
+      }
     } catch {
       notes.push('CrossRef lookup failed');
     }

@@ -27,6 +27,7 @@ import { quoteFound, questionsFor, quoteNamesValue } from '../js/local.js';
 import { proxyVariable } from '../js/data/variables.js';
 import { findFaunalTables, tableToDataset } from '../js/extract/tables.js';
 import { guessPollenGroup } from '../js/lookups.js';
+import { composeAccents } from '../js/io.js';
 import { orcidChecksumOK, normalizeOrcid, findOrcidsInText, nameAgreement, affiliationOverlap, scoreCandidate, decide, resolveOrcids, findAffiliations } from '../js/orcid.js';
 
 const results = [];
@@ -206,6 +207,37 @@ test('Questions before review: several sites, several proxies', () => {
   const one = emptyState(); one.typeEvidence = [{ value: 'pollen', count: 120 }, { value: 'charcoal', count: 10 }];
   eq(pendingQuestions(one), []);
 });
+test('Library papers: title-placed names, split accents, DOI with parentheses, Korea', () => {
+  const body = 'Rancho La Brea is a fossil site. ' + 'Fossils from Rancho La Brea were studied. '.repeat(4) + 'Lake Elsinore is a lake. Lake Elsinore again.';
+  eq(findSiteNames(body, 'A 50,000 year insect record from Rancho La Brea, Southern California')[0].value, 'Rancho La Brea');
+  const moor = 'The Yongneup moor lies in Korea. '.repeat(4);
+  eq(findSiteNames(moor, 'Late Holocene climate variability in central Korea indicated by fire records of the Yongneup moor')[0].value, 'Yongneup Moor');
+  eq(findSiteNames('Seonam-dong pit. '.repeat(4), 'Pollen evidence at the Seonam-dong archeological site, Gwangju, Korea')[0].value, 'Seonam-dong');
+  // capitals mean nothing in a Title Case title
+  eq(findSiteNames('Evidence From Pollen. '.repeat(4), 'New Evidence From Pollen Records').length, 0);
+  ok(!findSiteNames('Atlantic Forest. '.repeat(5) + 'Lagoa Canto Grande. Lagoa Canto Grande.', 'Ecological responses of the Atlantic Forest to climate').some((e) => /Atlantic/.test(e.value)), 'biomes are not sites');
+  eq(composeAccents('Lake Morsk ´ e oko; B ´ arcena; Bishop´s'), 'Lake Morské oko; Bárcena; Bishop´s');
+  eq(findDOI('doi: 10.1130/2009.2450(08). For permission'), '10.1130/2009.2450(08)');
+  eq(findDOI('(see doi:10.1016/j.palaeo.2021.110705)'), '10.1016/j.palaeo.2021.110705');
+  eq(findGeography('Yongneup moor, Korea. Korea. China.').country.value, 'Korea, South');
+});
+
+test('Library papers: middens, tar pits, rift and sinkhole lakes, field seasons', () => {
+  const midden = 'Fossil chinchilla rat (Abrocoma) middens were collected. '.repeat(6) + 'Rodent middens preserve plants. Abrocoma middens. Abrocoma middens. Abrocoma middens. Abrocoma. ';
+  eq(findDepEnv(midden, 'Quebrada La Higuera').value, 'Abrocoma Midden');
+  const pub = extractFromPublication([{ page: 1, text: midden }], 'p.pdf');
+  eq(pub.find((f) => f.path === 'collectionUnit.CollectionType').value, 'Animal midden');
+  ok(findDepEnv(midden, 'Signature Cave').value !== 'Abrocoma Midden', 'a cave stays a cave');
+  eq(findDepEnv('Insects trapped in asphalt. '.repeat(5), 'Rancho La Brea').value, 'Tar Pit');
+  eq(findDepEnv('Bear Lake is contained in a tectonically active basin.', 'Bear Lake').value, 'Tectonic Origin Lake');
+  eq(findDepEnv('Cores were taken from the sinkhole.', 'Blackwood Sinkhole').value, 'Solution Origin Lake');
+  eq(findDepEnv('A peat core from the moor.', 'Yongneup Moor').value, 'Swamp');
+  eq(findCollectionDate('A core was obtained from the Yongneup moor in October 2017 (Fig. 2).').value, '2017-10');
+  const two = findCollectionDate('Two fieldwork campaigns took place in October 2018 and in July 2021.');
+  eq(two.value, '2021-07'); eq(two.others, ['2018']);
+  eq(findCollectionDate('Ages are relative to AD 1950. Samples were collected in 2008 from the section.').value, '2008');
+});
+
 test('Named samples: subtotal rows left out; per-sample sheet merged by name', () => {
   const r = analyzeWorkbook([
     { name: 'data', rows: [['', '2004 Hyena', '2001 Guano 1', '2001 Guano 2'], ['Acacia,', 66, 17, 29], ['Ziziphus,', '', 4, 2], ['AP,', 66, 21, 31],

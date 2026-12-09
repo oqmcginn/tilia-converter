@@ -27,7 +27,7 @@ export const DATASET_KEYWORDS = [
   ['foraminifera', /foraminifer/gi],
 ];
 
-export const COLLECTION_TYPES = ['Core', 'Composite', 'Section', 'Excavation', 'Surface sample', 'Modern sample', 'Isolated specimen', 'Trap'];
+export const COLLECTION_TYPES = ['Core', 'Composite', 'Section', 'Excavation', 'Animal midden', 'Surface sample', 'Modern sample', 'Isolated specimen', 'Trap'];
 
 // Terms used in the lab's hand-made Tilia files come first
 export const DEPOSITIONAL_ENVIRONMENTS = [
@@ -35,6 +35,8 @@ export const DEPOSITIONAL_ENVIRONMENTS = [
   'Terrestrial', 'Marine', 'Spring', 'Stream Deposited Cave Sediment', 'Cave', 'Kettle Lake', 'Pond', 'Bog', 'Fen', 'Mire', 'Swamp', 'Cave', 'Rockshelter', 'Fluvial',
   'Alluvial', 'Estuarine', 'Coastal', 'Lacustrine', 'Spring', 'Midden', 'Archaeological',
   'Lava Flow Dammed Lake', 'Moraine Dammed Lake', 'Raised Bog', 'Blanket Bog',
+  'Abrocoma Midden', 'Phyllotis Midden', 'Neotoma Midden', 'Lagidium Midden', 'Animal Midden', 'Tar Pit',
+  'Tectonic Origin Lake', 'Solution Origin Lake', 'Sinkhole',
 ];
 
 // phrase → depositional environment (first match in priority order)
@@ -119,9 +121,11 @@ export function guessPollenElement(name, group) {
 }
 
 export const COUNTRIES = 'Afghanistan Albania Algeria Andorra Angola Argentina Armenia Australia Austria Azerbaijan Bahamas Bangladesh Belarus Belgium Belize Benin Bhutan Bolivia Botswana Brazil Bulgaria Burundi Cambodia Cameroon Canada Chad Chile China Colombia Congo Croatia Cuba Cyprus Czechia Denmark Ecuador Egypt Estonia Ethiopia Fiji Finland France Gabon Georgia Germany Ghana Greece Greenland Guatemala Guinea Guyana Haiti Honduras Hungary Iceland India Indonesia Iran Iraq Ireland Israel Italy Jamaica Japan Jordan Kazakhstan Kenya Kyrgyzstan Laos Latvia Lebanon Lesotho Liberia Libya Lithuania Luxembourg Madagascar Malawi Malaysia Mali Malta Mauritania Mexico Moldova Mongolia Montenegro Morocco Mozambique Myanmar Namibia Nepal Netherlands Nicaragua Niger Nigeria Norway Oman Pakistan Panama Paraguay Peru Philippines Poland Portugal Romania Russia Rwanda Senegal Serbia Slovakia Slovenia Somalia Spain Sudan Suriname Sweden Switzerland Syria Taiwan Tajikistan Tanzania Thailand Togo Tunisia Turkey Uganda Ukraine Uruguay Uzbekistan Venezuela Vietnam Yemen Zambia Zimbabwe'.split(' ')
-  .concat(['Czech Republic', 'New Zealand', 'Papua New Guinea', 'South Africa', 'South Korea', 'North Korea', 'Sri Lanka', 'United Kingdom', 'Costa Rica', 'El Salvador', 'Dominican Republic', 'Saudi Arabia', 'Bosnia and Herzegovina', 'North Macedonia', 'Scotland', 'England', 'Wales']);
+  .concat(['Czech Republic', 'New Zealand', 'Papua New Guinea', 'South Africa', 'South Korea', 'North Korea', 'Sri Lanka', 'United Kingdom', 'Costa Rica', 'El Salvador', 'Dominican Republic', 'Saudi Arabia', 'Bosnia and Herzegovina', 'North Macedonia', 'Scotland', 'England', 'Wales', 'Korea', 'Republic of Korea']);
 
-export const COUNTRY_ALIASES = { 'USA': 'United States', 'U.S.A.': 'United States', 'United States of America': 'United States', 'UK': 'United Kingdom', 'Scotland': 'United Kingdom', 'England': 'United Kingdom', 'Wales': 'United Kingdom', 'Czech Republic': 'Czechia' };
+export const COUNTRY_ALIASES = { 'USA': 'United States', 'U.S.A.': 'United States', 'United States of America': 'United States', 'UK': 'United Kingdom', 'Scotland': 'United Kingdom', 'England': 'United Kingdom', 'Wales': 'United Kingdom', 'Czech Republic': 'Czechia',
+  // Neotoma's names for the Koreas; papers usually just say "Korea" for the South
+  'Korea': 'Korea, South', 'South Korea': 'Korea, South', 'Republic of Korea': 'Korea, South', 'North Korea': 'Korea, North' };
 
 export const US_STATES = 'Alabama Alaska Arizona Arkansas California Colorado Connecticut Delaware Florida Georgia Hawaii Idaho Illinois Indiana Iowa Kansas Kentucky Louisiana Maine Maryland Massachusetts Michigan Minnesota Mississippi Missouri Montana Nebraska Nevada Ohio Oklahoma Oregon Pennsylvania Tennessee Texas Utah Vermont Virginia Washington Wisconsin Wyoming'.split(' ')
   .concat(['New Hampshire', 'New Jersey', 'New Mexico', 'New York', 'North Carolina', 'North Dakota', 'Rhode Island', 'South Carolina', 'South Dakota', 'West Virginia']);

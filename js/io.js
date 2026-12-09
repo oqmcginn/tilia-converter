@@ -48,6 +48,21 @@ export async function readSpreadsheet(file) {
 }
 
 // → {pages: [{page, text}], title, author, bytes}
+// Some PDFs draw accents as separate spacing marks: "Morsk ´ e oko", "B ´ arcena". Put each mark
+// back on the letter it belongs to (the following one), so names read "Morské oko", "Bárcena".
+// A space before the mark is required, so an acute used as an apostrophe ("Bishop´s") is left alone.
+const SPACING_ACCENTS = { '´': '\u0301', '`': '\u0300', '¨': '\u0308', 'ˆ': '\u0302', '˜': '\u0303', 'ˇ': '\u030C', '˚': '\u030A' };
+export function composeAccents(text) {
+  return text.replace(/(\p{L}) ([´`¨ˆ˜ˇ˚]) ?(\p{L})/gu, (m, a, mark, b) => a + (b + SPACING_ACCENTS[mark]).normalize('NFC'));
+}
+
+function decodeEntities(s) {
+  const named = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", ndash: '–', mdash: '—' };
+  return String(s).replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e) => (e[0] === '#'
+    ? String.fromCodePoint(e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10))
+    : named[e.toLowerCase()] ?? m));
+}
+
 export async function readPdf(file) {
   const pdfjs = await loadPDF();
   const bytes = new Uint8Array(await file.arrayBuffer());
@@ -71,11 +86,12 @@ export async function readPdf(file) {
     // re-join words hyphenated across line breaks
     // positions are kept so tables can be rebuilt column by column (extract/tables.js)
     const items = tc.items.map((it) => ({ s: it.str, x: it.transform[4], y: it.transform[5], w: it.width, h: Math.abs(it.transform[3]) }));
-    pages.push({ page: i, text: text.replace(/(\w)-\n(\w)/g, '$1$2').replace(/[ \t]+/g, ' '), items });
+    pages.push({ page: i, text: composeAccents(text.replace(/(\w)-\n(\w)/g, '$1$2')).replace(/[ \t]+/g, ' '), items });
   }
   let meta = {};
   try { meta = (await doc.getMetadata()).info || {}; } catch { /* metadata is optional */ }
-  const metaTitle = (meta.Title || '').trim();
+  // some publishers' metadata titles carry HTML entities ("A 50,000&nbsp;year insect record")
+  const metaTitle = decodeEntities(meta.Title || '').trim();
   // drop running-header page numbers ("60 ANALYSIS OF…") from the largest-type line
   const bigTitle = bigText.text.replace(/\s+/g, ' ').trim().replace(/^\d{1,4}\s+(?=[A-Z])/, '');
   // uniform font sizes make "largest text" the whole page; only trust a title-length run

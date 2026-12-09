@@ -28,8 +28,10 @@ export function joinPages(pages) {
 
 // ---------- DOI ----------
 export function findDOI(text) {
-  const m = text.match(/\b(10\.\d{4,9}\/[^\s"<>,;]+[^\s"<>,;.)\]])/i);
-  return m ? m[1] : null;
+  const m = text.match(/\b(10\.\d{4,9}\/[^\s"<>,;]+[^\s"<>,;.)\]])(\))?/i);
+  if (!m) return null;
+  // GSA chapters end in "(08)": keep the closing parenthesis when the DOI opened one
+  return m[2] && (m[1].match(/\(/g) || []).length > (m[1].match(/\)/g) || []).length ? m[1] + ')' : m[1];
 }
 
 // ---------- coordinates ----------
@@ -139,7 +141,7 @@ function nearest(list, anchor, maxDist = 600) {
 }
 
 // ---------- site name ----------
-const FEATURE = "(?:Strait|Sound|Fjord|Fiord|Inlet|Bay|Lake|Lakes|Lac|Loch|Lough|Pond|Bog|Fen|Mire|Marsh|Swamp|Cave|Moss|Tarn|Lagoon|Laguna|Lagoa|Lago|Mere|Meadow|Hollow|Slough|Pocosin|Pool|See|Sjön|Järvi|Blue Hole|Sinkhole|Cenote|Wetland|Peatland|Spring|Springs|Creek|Cocha|Ciénaga|Vlei)";
+const FEATURE = "(?:Strait|Sound|Fjord|Fiord|Inlet|Bay|Lake|Lakes|Lac|Loch|Lough|Pond|Bog|Fen|Mire|Marsh|Swamp|Cave|Moss|Tarn|Lagoon|Laguna|Lagoa|Lago|Mere|Meadow|Hollow|Slough|Pocosin|Pool|See|Sjön|Järvi|Blue Hole|Sinkhole|Cenote|Wetland|Peatland|Spring|Springs|Creek|Cocha|Ciénaga|Vlei|Moor)";
 const NAME_WORD = "[A-ZÀ-Þ][a-zà-ÿ'’]+";
 const NAME = `${NAME_WORD}(?:[ -](?:(?:de|del|da|do|dos|das|la|le|of) )?${NAME_WORD}){0,2}`;
 const STOP_LEAD = /^(The|This|These|That|In|At|From|Our|A|An|Figure|Fig|Table|Late|Early|Middle|Holocene|Pleistocene|North|South|East|West|Northern|Southern|Eastern|Western|Upper|Lower|Great|Small|Large|Modern|Surface|Using|Environmental|Change|Changes|Pollen|Spore|Fossil|Marine|Coastal|Boreal|Arctic|Subarctic|Tundra|Forest|Sediment|Sediments|Proxy|Climate|Record|Records|Data|Study|Site|Sites|Core|Cores|Each|Both|Near|Nearby|Between|Two|Three|Several|Other|Many|Most|All|Some|And|Of|For|With)\b\s*/;
@@ -147,6 +149,31 @@ const STOP_LEAD = /^(The|This|These|That|In|At|From|Our|A|An|Figure|Fig|Table|La
 // Candidate site names ranked by how often they occur, with a strong bonus for
 // appearing in the title (papers usually name their main site there).
 const LEADING_FEATURE = '(?:Lake|Lac|Lago|Lagoa|Laguna|Loch|Lough|Lagoon|Ciénaga)';
+// "…a case study from Quebrada La Higuera (18° S)", "…at the Seonam-dong archeological site",
+// "…fire records of the Yongneup moor", "…insect record from Rancho La Brea, Southern California":
+// the title places the study at a proper name that has no word like Lake or Cave (library test set).
+const TITLE_FEATURE = 'moor|lake|bog|fen|mire|marsh|swamp|cave|pond|sinkhole|cenote|lagoon|peatland|wetland';
+const REGION_WORD = /\b(Desert|Mountains?|Range|Region|Basin|Plateau|Valley|Coast|Ocean|Sea|Asia|Europe|America|Africa|Andes|Alps|Carpathians|Himalayas?|Peninsula|Islands?|Province|State|Territory|National|Park|Forests?|Rainforests?|Woodlands?|Steppes?|Savann?ah?s?|Tundra|Biomes?|Lowlands?|Highlands?|Amazonia|Holocene|Pleistocene|Quaternary|Age|University|Universidad|Universidade|Institute|Instituto|Department|College|Museum|Survey|Laboratory|Centre|Center|School)\b/;
+function titleSiteNames(title, text) {
+  const words = title.split(/\s+/).filter((w) => /^\p{L}/u.test(w));
+  // Title Case titles capitalise every word, so capitals say nothing about names there
+  if (!words.length || words.filter((w) => /^\p{Lu}/u.test(w)).length / words.length > 0.6) return [];
+  const word = "\\p{Lu}[\\p{L}'’]*(?:-\\p{Ll}+)?";
+  const re = new RegExp(`\\b(?:from|at|of)\\s+(?:the\\s+)?(${word}(?:\\s+(?:(?:de|del|da|do|la|las|los|el)\\s+)?${word}){0,3})(?:\\s+(${TITLE_FEATURE})\\b)?`, 'gu');
+  const geo = new Set([...COUNTRIES, ...US_STATES, ...CA_PROVINCES, 'Korea']);
+  const out = [];
+  for (const m of title.matchAll(re)) {
+    let base = m[1];
+    for (let k = 0; k < 3 && STOP_LEAD.test(base); k++) base = base.replace(STOP_LEAD, '').trim();
+    if (!base || geo.has(base) || REGION_WORD.test(base)) continue;
+    const count = text.split(base).length - 1;
+    if (count < 3) continue;
+    const feature = m[2] ? ' ' + m[2][0].toUpperCase() + m[2].slice(1) : '';
+    out.push({ value: base + feature, count, index: Math.max(0, text.indexOf(base)) });
+  }
+  return out;
+}
+
 export function findSiteNames(rawText, title = '') {
   const text = String(rawText).replace(/\s+/g, ' '); // names often wrap across lines
   const counts = new Map();
@@ -168,6 +195,7 @@ export function findSiteNames(rawText, title = '') {
       counts.set(n, e);
     }
   }
+  for (const e of titleSiteNames(title, text)) if (!counts.has(e.value)) counts.set(e.value, e);
   const t = title.toLowerCase();
   const scored = [...counts.values()].map((e) => {
     const esc = e.value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -274,6 +302,19 @@ export function findDevice(raw) {
 
 // Environment follows the site's own feature word first (as in hand-made files:
 // most lakes "Natural Lake", peatlands "Palustrine"), refined by origin words near the site.
+// Rodent middens (packrat, chinchilla-rat, leaf-eared mouse) are their own collection type and
+// environment in Neotoma: "Abrocoma Midden" ×18, "Animal Midden" ×13 in the Neotoma test set.
+const MIDDEN_MAKERS = [['Abrocoma', /\bAbrocoma\b|chinchilla[- ]rats?/gi], ['Phyllotis', /\bPhyllotis\b|leaf-eared mice|leaf-eared mouse/gi],
+  ['Neotoma', /\bpack ?rats?\b|\bwood ?rats?\b|\bNeotoma (?:cinerea|lepida|albigula|mexicana|floridana|fuscipes|stephensi|devia|micropus)\b/gi], ['Lagidium', /\bLagidium\b|viscachas?/gi]];
+export function rodentMidden(text) {
+  const n = (text.match(/\bmiddens?\b/gi) || []).length;
+  // a coring paper that also discusses middens nearby (Paulina Marsh, Connley Caves) isn't a midden record
+  if (n < 10 || n <= (text.match(/\b(sediment cores?|cored|coring|corer)\b/gi) || []).length) return null;
+  if (!/\b(?:rodent|rat|mouse|mice|viscacha|hyrax|Abrocoma|Phyllotis|Neotoma|Lagidium)s?\b[^.]{0,60}\bmiddens?\b/i.test(text)) return null;
+  const makers = MIDDEN_MAKERS.map(([g, re]) => [g, (text.match(re) || []).length]).filter(([, n]) => n >= 3).sort((a, b) => b[1] - a[1]);
+  return { env: makers[0] ? `${makers[0][0]} Midden` : 'Animal Midden', index: text.search(/\bmiddens?\b/i) };
+}
+
 export function findDepEnv(text, siteName, { fauna = false, archaeo = false } = {}) {
   const site = siteName || '';
   let near = '';
@@ -290,12 +331,20 @@ export function findDepEnv(text, siteName, { fauna = false, archaeo = false } = 
     ['Glacial Origin Lake', /\bglacial(?:ly)? (?:formed|origin|lake|carved|scoured|eroded|over-?deepened|trough)|\bof glacial origin|(?:formed|created|carved|excavated|scoured|eroded) by (?:the )?glacia/i],
   ];
   // across the whole paper "glacial lake" may be an ancient lake (Lake Agassiz), so only basin-forming wording
-  const originAnywhere = [origin[3], origin[4], ['Glacial Origin Lake', /\bglacial(?:ly)? (?:formed|origin|lake basin|carved|scoured|eroded|over-?deepened|trough)|\bof glacial origin|(?:formed|created|carved|excavated|scoured|eroded) by (?:the )?glacia/i]];
+  const originAnywhere = [origin[3], origin[4], ['Glacial Origin Lake', /\bglacial(?:ly)? (?:formed|origin|lake basin|carved|scoured|eroded|over-?deepened|trough)|\bof glacial origin|(?:formed|created|carved|excavated|scoured|eroded) by (?:the )?glacia/i],
+    // rift and fault-basin lakes (Bear Lake, Malawi, Tanganyika, Nakuru in the Neotoma test set)
+    ['Tectonic Origin Lake', /\btectonic(?:ally)? (?:active )?(?:origin|lake|basin|depression)|\btectonic in origin|\brift (?:lake|basin|valley)|\b(?:half-)?graben\b|\bfault[- ](?:bounded|controlled|block) (?:lake|basin)/i],
+    ['Solution Origin Lake', /\b(?:solution|karst) (?:lake|basin|depression|origin)|\bsinkhole lake|\bdissolution of (?:the )?(?:underlying )?(?:limestone|carbonate|gypsum)/i]];
   // the whole paper's description of the basin counts too: the site name (and so "near") may be wrong
   const head = text.slice(0, 25000);
   const isLake = /\b(lake|lakes|lac|lago|lagoa|laguna|loch|lough|pond|tarn|mere|cocha|see)\b/i.test(site);
   const idx = site ? text.indexOf(site) : 0;
   if (/\b(marsh)\b/i.test(site)) return { value: 'Marsh', index: idx };
+  // (a cave whose paper discusses packrat middens is still a cave: Signature Cave)
+  const midden = /\b(cave|cavern|cueva|gruta|rock ?shelter|abrigo|alero)\b/i.test(site) ? null : rodentMidden(text);
+  if (midden) return { value: midden.env, index: midden.index };
+  // asphalt seeps (Rancho La Brea): "Tar Pit"
+  if (!isLake && (text.match(/\basphalt\b|\btar (?:pits?|seeps?)\b/gi) || []).length >= 5) return { value: 'Tar Pit', index: idx };
   // zooarchaeological sites are "Archaeological" in Neotoma whatever the (often wrongly guessed) site
   // name looks like ("Lake Eski Acıgöl" for Çatalhöyük)
   if (fauna && archaeo && !/\b(cave|cavern|cueva|gruta|rock ?shelter|abrigo|alero|grotta|riparo)\b/i.test(site)) return { value: 'Archaeological', index: idx };
@@ -304,8 +353,12 @@ export function findDepEnv(text, siteName, { fauna = false, archaeo = false } = 
   if (!isLake && /\bblanket (?:bog|peat|mire)/i.test(head)) return { value: 'Blanket Bog', index: idx };
   // spring-fed sites are "Spring" in hand-made files (Billy Slope Meadow: "a spring-fed wet meadow")
   if (/\b(spring|springs|cienega|ciénaga|seep)\b/i.test(site) || (site && /spring[- ]fed/i.test(near))) return { value: 'Spring', index: idx };
+  // Neotoma files moor sites (Yongneup Moor, Moorland) as "Swamp"
+  if (/\bmoor\b/i.test(site)) return { value: 'Swamp', index: idx };
   if (/\b(bog|fen|mire|moss|peatland|wetland|swamp|muskeg|meadow)\b/i.test(site)) return { value: 'Palustrine', index: idx };
-  if (/\bsinkhole|cenote\b/i.test(site)) return { value: 'Sinkhole', index: idx };
+  // water-filled sinkholes and cenotes are "Solution Origin Lake" (Blackwood Sinkhole, Cenote Kail);
+  // dry sinkholes with fossils stay "Sinkhole" (Autolite Cave, New Paris No. 4)
+  if (/\b(sinkhole|cenote|blue hole)\b/i.test(site)) return { value: fauna ? 'Sinkhole' : 'Solution Origin Lake', index: idx };
   // marine cores from straits, bays and sounds are "Bay" in hand-made files (Nastapoka Strait)
   if (/\b(strait|bay|sound|inlet|fjord|fiord)\b/i.test(site)) return { value: 'Bay', index: idx };
   // coastal lagoons: cores from its salt marshes are "Marsh", otherwise "Coastal" (as in Neotoma's
@@ -359,16 +412,26 @@ export function findCollectionDate(text) {
   const months = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
   const seasons = { spring: 4, summer: 7, autumn: 10, fall: 10, winter: 1 };
   const body = text.split(/\n\s*(?:References|Bibliography|Literature cited)\s*\n/i)[0];
-  const verbs = /\b(cored|coring|collected|retrieved|obtained|sampled|samples? were|recovered|extracted|taken|drilled|fieldwork|field work|field season)\b/i;
-  // best: the year right after the verb ("were taken in May 2007"); then sentences about cores
-  const verbYear = /\b(cored|collected|retrieved|obtained|sampled|recovered|extracted|taken|drilled)\s+(?:in|during|on)\s+(?:(?:early|mid|late)[- ])?(?:\d{1,2}\s+)?(?:[A-Z][a-z]+\s+)?(?:\d{1,2},?\s+)?(?:19[5-9]\d|20[0-4]\d)\b/;
+  const verbs = /\b(cored|coring|collected|retrieved|obtained|sampled|samples? were|recovered|extracted|taken|drilled|excavat\w+|fieldwork|field work|field season)\b/i;
+  // best: the year right after the verb ("were taken in May 2007", "obtained from the Yongneup moor
+  // in October 2017", "excavation was undertaken in 2004 and 2005"); then sentences about cores
+  const verbYear = /\b(cored|collected|retrieved|obtained|sampled|recovered|extracted|taken|drilled|excavated|undertaken|took place|conducted)\s+(?:(?:from|at) (?:the )?[^,.;()]{1,40}?\s+)?(?:in|during|on)\s+(?:(?:early|mid|late)[- ])?(?:\d{1,2}\s+)?(?:[A-Z][a-z]+\s+)?(?:\d{1,2},?\s+)?(?:19[5-9]\d|20[0-4]\d)\b(?:\s*(?:,|and|and in)\s+(?:[A-Z][a-z]+\s+)?(?:19[5-9]\d|20[0-4]\d)\b)*/;
   const rank = (s) => (verbYear.test(s) ? 2 : 0) + (/\bcor(?:e|es|ed|ing)\b/i.test(s) ? 1 : 0);
   const sents = [...body.matchAll(/[^.]*\b(?:19[5-9]\d|20[0-4]\d)\b[^.]*(?:\.|$)/g)]
     .sort((a, b) => rank(b[0]) - rank(a[0]) || a.index - b.index);
   for (const sm of sents) {
-    const sent = sm[0].replace(/\b(19|20)\d\d\s*[–-]\s*(19|20)?\d\d\b/g, ' ');
+    // year ranges and reference years ("AD 1950", "relative to 1950", "1950 CE") aren't field dates
+    const sent = sm[0].replace(/\b(19|20)\d\d\s*[–-]\s*(19|20)?\d\d\b/g, ' ')
+      .replace(/\b(?:AD|A\.D\.|CE|BP|relative to|before|since)\s*(?:19|20)\d\d\b|\b(?:19|20)\d\d\s*(?:AD|A\.D\.|CE|BP|cal)\b/g, ' ');
     if (!verbs.test(sent) || !/\b(?:19[5-9]\d|20[0-4]\d)\b/.test(sent) || /\bet al\.|\(\d{4}\)|published/i.test(sent)) continue;
-    const m = (sent.match(verbYear)?.[0] || sent).match(/(?:(\d{1,2})\s+)?\b(january|february|march|april|may|june|july|august|september|october|november|december|spring|summer|autumn|fall|winter)?\b(?:\s+of)?,?\s*(?:(\d{1,2}),?\s+)?\b((?:19[5-9]|20[0-4])\d)\b/i);
+    // several field seasons ("in 2004 and 2005", "in October 2018 and in July 2021"): the last one
+    // is the date in Neotoma's records (library test set: Santa Marta Cave, Morské oko, Blackwood)
+    let span = sent.match(verbYear)?.[0] || sent;
+    const years = [...span.matchAll(/(?:[A-Z][a-z]+\s+)?\b(?:19[5-9]\d|20[0-4]\d)\b/g)];
+    // the other seasons stay available as alternatives (Paulina Marsh: "in 2018 and 2019", core from 2018)
+    const others = sent.match(verbYear) && years.length > 1 ? [...new Set(years.slice(0, -1).map((y) => y[0].match(/\d{4}/)[0]))] : [];
+    if (others.length) span = years[years.length - 1][0];
+    const m = span.match(/(?:(\d{1,2})\s+)?\b(january|february|march|april|may|june|july|august|september|october|november|december|spring|summer|autumn|fall|winter)?\b(?:\s+of)?,?\s*(?:(\d{1,2}),?\s+)?\b((?:19[5-9]|20[0-4])\d)\b/i);
     if (!m) continue;
     const word = (m[2] || '').toLowerCase();
     const month = months.indexOf(word) + 1 || seasons[word] || null;
@@ -376,7 +439,7 @@ export function findCollectionDate(text) {
     let value = m[4];
     if (month) value += '-' + String(month).padStart(2, '0');
     if (month && day) value += '-' + String(day).padStart(2, '0');
-    return { value, index: sm.index, raw: sent.trim().slice(0, 160) };
+    return { value, index: sm.index, raw: sent.trim().slice(0, 160), others: others.filter((y) => y !== m[4]) };
   }
   return null;
 }
@@ -614,13 +677,17 @@ export function extractFromPublication(pages, fileName, { title = '', site = '' 
   if (coreId) add('collectionUnit.CollectionName', coreId[0], text.indexOf(coreId[0]), Math.min(0.5 + coreId[1] * 0.05, 0.8));
   const cd = findCollectionDate(text);
   if (cd) add('collectionUnit.CollectionDate', cd.value, cd.index, 0.5, cd.raw);
+  for (const y of cd?.others || []) add('collectionUnit.CollectionDate', y, cd.index, 0.3, cd.raw);
   // "core" also appears in URLs (cambridge.org/core) and prose; require coring language
   const coring = text.match(/\b(sediment cores?|cored|coring|corer|piston cores?|cores? (?:was|were) (?:taken|collected|retrieved|recovered|obtained))\b/i);
   // peat monoliths, cut banks and exposures are "Section" in hand-made files
-  const section = text.match(/\b(peat monoliths?|monoliths?|peat blocks?|exposed sections?|stratigraphic sections?|cut ?banks?|outcrops?|exposures?)\b/i);
-  const monolithCount = (text.match(/\bmonoliths?\b|\bpeat blocks?\b|\bexposed sections?\b/gi) || []).length;
+  const section = text.match(/\b(peat monoliths?|monoliths?|peat blocks?|exposed sections?|stratigraphic sections?|cut ?banks?|outcrops?|exposures?|trench|soil pit)\b/i);
+  // archaeological trenches and soil pits sampled down a wall are sections too (Seonam-dong)
+  const monolithCount = (text.match(/\bmonoliths?\b|\bpeat blocks?\b|\bexposed sections?\b|\bsamples?\b[^.]{0,80}\bfrom (?:an? |the )?(?:[\w-]+ ){0,4}(?:trench|soil pit|test pit|profile)\b/gi) || []).length;
   const coringCount = (text.match(/\b(sediment cores?|cored|coring|corer)\b/gi) || []).length;
-  if (section && monolithCount >= Math.max(1, coringCount)) add('collectionUnit.CollectionType', 'Section', section.index, 0.55, section[0]);
+  const midden = /\b(cave|cavern|cueva|gruta|rock ?shelter|abrigo|alero)\b/i.test(siteName || '') ? null : rodentMidden(text);
+  if (midden) add('collectionUnit.CollectionType', 'Animal midden', midden.index, 0.6, 'rodent middens');
+  else if (section && monolithCount >= Math.max(1, coringCount)) add('collectionUnit.CollectionType', 'Section', section.index, 0.55, section[0]);
   // fossil collections are excavated even when the paper mentions cores elsewhere
   else if (fauna && coringCount < 5) add('collectionUnit.CollectionType', 'Excavation', null, 0.5, 'vertebrate fossils, not a sediment core');
   else if (coring) add('collectionUnit.CollectionType', 'Core', coring.index, 0.5, coring[0]);
